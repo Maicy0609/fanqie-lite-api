@@ -1,0 +1,31 @@
+{
+  "upstream_repository": "https://github.com/ch6vip/novel-sound",
+  "branch": "master",
+  "head": "00e6ae719583f87e3523348457af67c9dc85e455",
+  "files": {
+    "prebuilt/core/fqapi_core-1.0.207+212-android-arm64.so": {
+      "blob": "72c63b5f48d5fe37d856bd0ce6222a5bfc20cc45",
+      "size": 7061312
+    },
+    "prebuilt/core/fqapi_core-1.0.207+212-android-armv7.so": {
+      "blob": "cc6935fdbff534cb2ad47f090608b158a7f0f736",
+      "size": 4593320
+    },
+    "prebuilt/core/fqapi_core-1.0.207+212-linux-x86_64.so": {
+      "blob": "f4fe6b235b524537a6ab4b072352ad758c14e09a",
+      "size": 7823432
+    },
+    "prebuilt/core/fqapi_core-1.0.207+212-macos-arm64.dylib": {
+      "blob": "9fb2f0cef3e568e7015fc0b412ff2d828cd84e28",
+      "size": 6695696
+    },
+    "prebuilt/core/fqapi_core-1.0.207+212-macos-x86_64.dylib": {
+      "blob": "7bf9801cf963ab3dea5e636b568fa94c71291f2a",
+      "size": 6774664
+    },
+    "prebuilt/core/fqapi_core-1.0.207+212-windows-x64.dll": {
+      "blob": "31d404060286a84e2548cbc332a96cf69f63ca73",
+      "size": 8140288
+    }
+  }
+}

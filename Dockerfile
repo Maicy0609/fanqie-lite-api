@@ -3,11 +3,14 @@
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
-# `1-slim` rather than a pinned patch: Cargo.lock pins every dependency, and
-# the crate needs Rust >= 1.87 (`u64::is_multiple_of`). The slim image ships the
-# C toolchain that `ring` needs; `gcc`/`libc6-dev` are installed explicitly so a
-# future base-image change cannot silently remove the linker.
-FROM rust:1-slim-bookworm AS build
+# Pinned to the same patch as rust-toolchain.toml and the CI toolchain input.
+# Cargo.lock pins every dependency, but the compiler is part of the build too:
+# a floating `1-slim` let the image drift away from what CI verified, and the
+# first symptom was a clippy lint that only existed in the newer toolchain.
+# The crate needs Rust >= 1.87 (`u64::is_multiple_of`). The slim image ships the
+# C toolchain that `ring` and `libz-sys` need; `gcc`/`libc6-dev` are installed
+# explicitly so a future base-image change cannot silently remove the linker.
+FROM rust:1.100.1-slim-bookworm AS build
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc libc6-dev \

@@ -1,0 +1,15 @@
+# Pinned on purpose. CI's clippy job once failed on `clippy::needless_bool`
+# (a lint added in 1.100) while this machine was on 1.99 and passed - the gap
+# only showed up after the push. Pinning makes "green locally" mean "green in
+# CI", and keeps the gzip bytes that `sign/v5.rs` hashes reproducible: a
+# deflate change in a future toolchain is not something to discover in
+# production.
+#
+# The cost is that security patches arrive late. Upgrade deliberately: bump the
+# three places that must agree - this file, the `FROM rust:...` line in
+# Dockerfile, and the `toolchain:` input in .github/workflows/ci.yml - then run
+# the full gate locally before pushing.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

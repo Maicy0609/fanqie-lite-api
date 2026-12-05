@@ -1,0 +1,86 @@
+# Changelog
+
+本文件记录**本项目自身**的变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
+版本号遵循语义化版本。
+
+与上游 `fqapp` 的同步记录（基线、批次、偏离、验证表）**不在这里**，见
+[`docs/UPSTREAM.md`](docs/UPSTREAM.md)。上游在 2026-12-02 删除了 Rust 源码，
+因此本文件从此只描述本项目自己的演进。
+
+## [Unreleased]
+
+### Added
+
+- **上游核心二进制漂移监测**：`scripts/check_upstream_core.py` +
+  `scripts/upstream-core-state.json`。上游源码已删，唯一还能说明"上游核心动过"的信号是
+  `prebuilt/core/` 的 blob 变化。手动运行（需网络与 `gh`），故意不进 CI。
+- **`docs/UPSTREAM-PROFILE.md`**：现象 → 候选常量 → 文件位置 → 验证方法的排查清单，
+  目标是线上异常时 5 分钟内把怀疑范围缩到 3 个文件以内。
+- **`rust-toolchain.toml`**：把工具链钉在 1.100.1，与 CI 和镜像一致。
+- 本文件与文末的发布检查单。
+
+### Changed
+
+- **`flate2` 换成 C zlib 后端**（对齐上游 `9cf54b2a`）。理由不是性能：`sign/v5.rs` 对
+  "将要发送的 gzip 字节"做哈希，`video.rs` 有 3 处压缩播放请求体后签名，
+  deflate 实现本身就是签名输入的一部分。
+- **CI 与镜像的工具链钉到 1.100.1**：`dtolnay/rust-toolchain` 钉到 commit SHA 并显式传
+  `toolchain: 1.100.1`；Dockerfile 由 `rust:1-slim-bookworm` 改为 `rust:1.100.1-slim-bookworm`。
+- `docs/UPSTREAM.md` §3.3 删掉已不是偏离的 `flate2` 行（细节在 §4.14）。
+
+### Fixed
+
+- **Linux 上 CI 的 `clippy::needless_bool`**：`is_port_in_use` 上游写成一个 `if` 链加结尾
+  `false`，在 Linux 上 `#[cfg(windows)]` 臂被裁掉后退化成 `if cond { return true; } false`，
+  命中 clippy 1.100 的新 lint。改为两个平台各自的单表达式函数，行为等价。
+- **`NOTICE` 的上游基线**由 `2c53f236`（1450 提交）更正为 `11f463a9`（1675 提交）。
+- **`README` 的测试数**由 376 更正为 393 passed（2 ignored）。
+
+## [0.2.0] - 2026-11-22
+
+上游同步批次 4 / 5a / 5c / 6 / 7 / 8 全部落地，基线推进到 `2c53f236`。
+详见 `docs/UPSTREAM.md` §1.3–§1.5。
+
+### Added
+
+- 书旗数据源（第 5a 批）及其文档检查配套。
+- 短剧 V5 播放链（第 8 批）：`sign/v5*`、`upstream/playback_{routes,trace}.rs`、
+  `video.rs` 双门回退与身份轮换。
+- 设备身份外置到 `config.json` 的 `upstream` 段（第 7 批）。
+- `GET /api/v1/books/{id}/video-match` 与 `GET /api/v1/recommend/ugc-stories`（第 6 批）。
+
+### Changed
+
+- 测试布局采用上游的拆分方案（第 4 批，零行为变化）。
+- 性能与生命周期相关的上游提交（第 5b 批）。
+- `docs/API.md` 修正评论 / 弹幕 / 历史的必填参数契约。
+
+### Fixed
+
+- CI 的默认配置解析守卫不再读未入库的 `data/` 文件（原测试在 CI 上 ENOENT 失败）。
+
+## [0.1.0] - 2026-10-25
+
+首个版本：把上游 `fqapp` 的 Rust 核心移植为 HTTP 服务端（`crates/fqapi-core` +
+`crates/fqapi-server`），并完成媒体代理、设备池加密、管理页、镜像与文档契约检查。
+验证记录见 `docs/UPSTREAM.md` §4。
+
+---
+
+## 发布检查单
+
+上游刚在"发二进制不给源码"上出了问题，本项目不能重复。每次发布前逐项确认：
+
+- [ ] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`
+- [ ] `cargo test --workspace --locked`（当前基线 **393 passed / 2 ignored**）
+- [ ] `python scripts/check_api_doc.py`（67 路径 / 54 段 / 53 注册 api）
+- [ ] `python scripts/check_upstream_blobs.py`（与 `11f463a9` 的逐字节一致性）
+- [ ] `python clients/python/e2e.py --binary target/debug/fqapi-server.exe`
+      （注意：本机 `find_binary` 优先取 `target/release/`，必须显式传 `--binary`）
+- [ ] `python scripts/check_upstream_core.py`（上游核心有没有换过二进制；手动、需网络）
+- [ ] 镜像能构建：`docker build -t fqapi-lite-api:local .`（基础镜像已钉 `rust:1.100.1-slim-bookworm`）
+- [ ] **随发布物提供源码**：Docker 镜像已 `COPY LICENSE NOTICE`（GPL-3.0 §6）；
+      二进制发布必须在同一页附对应源码包
+- [ ] `NOTICE` 的上游基线与 `docs/UPSTREAM.md` §1 一致
+- [ ] 工具链三处一致：`rust-toolchain.toml`、Dockerfile 的 `FROM`、CI 的 `toolchain:` 输入
+- [ ] 本文件已补上本次发布的条目
