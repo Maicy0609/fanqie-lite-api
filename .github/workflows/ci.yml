@@ -83,6 +83,8 @@ jobs:
           python-version: "3.12"
       - name: docs/API.md matches the source
         run: python scripts/check_api_doc.py
+      - name: port still matches the pinned upstream baseline
+        run: python scripts/check_upstream_blobs.py
       - name: reference client tests
         working-directory: clients/python
         run: python -m unittest -v

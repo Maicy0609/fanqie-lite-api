@@ -14,8 +14,9 @@ Copyright (C) 2026 fanqie-lite-api contributors
 本项目是 **什锦铺 / fqapp** 的衍生作品，其 Rust 核心（`crates/fqapi-core`）
 直接移植自上游，未改变业务逻辑。
 
-- 上游项目：https://github.com/ch6vip/fqapp
-- 上游版本：master @ `2c53f236`（2026-11-21，1450 个提交）
+- 上游项目：https://github.com/ch6vip/fqapp（现 `ch6vip/novel-sound`）
+- 上游版本：`11f463a9`（2026-12-02，1675 个提交）—— 上游最后一个含 `rust/` 源码的提交。
+  此后上游删除核心源码、改为随仓分发预编译二进制，公开仓库不再有可同步的 Rust 源码。
 - 上游版权：Copyright (C) 2026 ch6vip
 - 上游许可证：GPL-3.0
 

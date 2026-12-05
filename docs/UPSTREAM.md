@@ -48,7 +48,7 @@ fqapp/rust/Cargo.toml    →  crates/fqapi-core/Cargo.toml  (已裁剪，见 §3
 | 2026-11-21 | `6bfd81d..2c53f236`（28 个非 merge 提交） | L0/L1/L2（第 6/7 批）：`77d615e` 与 `0bb7497` 补齐、短篇 `ugc-stories`、`MultiGzDecoder`、正文解密错误上抛、设备身份外置（`config.upstream`）+ `registered_version_code` 版本退役、账号传输改走 `account_transport()`，见 §1.4 | — |
 | 2026-11-21 | 同上 | L3（第 8 批）：短剧 V5 播放链全部落地——`sign/v5*`、`upstream/playback_{routes,trace}.rs`、`network.rs` 代理策略、`video.rs` 双门回退与身份轮换、`base.rs` 的 `v5_playback*` 包装，见 §1.5 | `desktop_media.rs` / `desktop_fetch.rs` / `frb_generated.rs` / `network_proxy_tests.rs`（桌面与 FFI，服务端不适用） |
 | 2026-12-05 | `2d0d6495..11f463a9`（25 个非 merge 提交） | L0/L1（第 9 批）：段评回复命名空间四元组、端口占用顺延、目录 query 插入顺序、设备注册小改，见 §1.7 | — |
-| 2026-12-05 | 同上 | L2/L3（第 10 批）：匿名 V5 播放签名、`upstream/playback_identity.rs`、门健康度与打点增强、`device/crypto.rs`，见 §1.7 | 第 11 批（`8006e89d` 设备身份重写等 3 个提交）没有单独成批，但代码已随整文件搬运进入，仅 `network_proxy_tests.rs` 未搬，见 §1.7；`flate2` 已换 zlib 后端，见 §3.3 / §4.14 |
+| 2026-12-05 | 同上 | L2/L3（第 10 批）：匿名 V5 播放签名、`upstream/playback_identity.rs`、门健康度与打点增强、`device/crypto.rs`，见 §1.7 | 第 11 批（`8006e89d` 设备身份重写等 3 个提交）没有单独成批，但代码已随整文件搬运进入，仅 `network_proxy_tests.rs` 未搬，见 §1.7；`flate2` 已换 zlib 后端，见 §4.14 |
 
 **口径**：范围按拓扑算（`git log <基线>..origin/master -- rust/`），不按提交时间。
 `07cfb22` 之后有 17 个提交的 author date 早于 2026-10-31 11:41，但它们是 10-31 20:57
@@ -321,7 +321,6 @@ Phase 0 的目标是"骨架，不改行为"。因此偏离只有"删掉不存在
 | 增量 | `src/config.rs` | 删掉 `the_shipped_config_json_still_parses`：上游读 APK 资产 `../assets/config/config.json`，而本项目没有随仓库发布的配置文件（`data/` 是运行时目录，被 `.gitignore` 忽略，CI 检出后不存在）。同一份默认配置的解析已由 `an_absent_upstream_section_falls_back_to_the_previous_constants` 覆盖；"首次启动写出的配置仍能解析"移到 `crates/fqapi-server/src/main.rs` 的 `the_seeded_config_parses`，直接解析 `prepare_data_dir` 写出的文件 | 无（守卫从"读一个不存在的文件"改为"解析真正写出的文件"） |
 | 增量 | `src/lib.rs` | 加 `mod network;`（上游写在 `pub mod json;` 之后，同一位置） | 无（模块私有，同上游） |
 | 增量 | `src/network.rs` | `Policy::configure_blocking` 加 `#[allow(dead_code)]` 与一行注释 | 无（唯一调用方 `desktop_fetch` 未搬，服务端永远不走 blocking 客户端） |
-| 增量 | `Cargo.toml` | `flate2` 已与上游对齐（`9cf54b2a`：`default-features = false, features = ["zlib"]`，C zlib 后端）。`tower-http` 的特性合并仍会把 `miniz_oxide` 编进依赖图，但 flate2 的 `ffi/mod.rs` 里 `any_c_zlib` 优先于 `miniz_oxide`，运行时不用它 | **有**：gzip 输出字节由 miniz_oxide 换成 zlib；`sign/v5.rs` 对压缩后的字节签名，签名输入随之与上游一致 |
 
 ### 3.4 与上游一致的源文件（逐字节一致）
 
@@ -341,6 +340,19 @@ done
 
 基准下 **`src/` 83 个文件中 75 个逐字节一致，`tests/` 与 `testdata/` 25 个文件全部一致**
 （合计 100 个），其余分成两类。上游 `rust/src` 共 87 个 `.rs` 文件。
+
+**这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
+`11f463a9` 的 100 个一致文件，并登记 7 个偏离、5 个不搬、1 个本地独有；
+`scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
+在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
+应一致的文件被改动或消失、不搬清单里的文件出现、登记的偏离消失、以及
+`src/`/`tests/`/`testdata/` 下出现基线未提及的新文件 —— 新文件必须被**有意识地**归类，
+否则这个锚点会悄悄失去意义。
+
+上游删除源码之后，这是本项目唯一剩下的外部锚点，因此不再只是手动脚本。
+需要重新生成基线时用 `python scripts/gen_upstream_baseline.py --upstream <上游 clone>`。
+基线放在 `scripts/` 而非 `docs/`，是因为 CI 的 `paths-ignore` 忽略 `docs/**` 与 `**.md`，
+而"只改基线"恰恰最该被验证。
 
 **A. 本项目的偏离（§3.3 登记，共 8 个文件）**：
 
