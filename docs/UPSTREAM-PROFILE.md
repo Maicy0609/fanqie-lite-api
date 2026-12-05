@@ -158,3 +158,26 @@ V5 播放签名：
 3. 任何常量变更都要在 `docs/UPSTREAM.md` 追加一行，写清**行为影响**。
 4. 不要用反编译 `prebuilt/core/*.so` 作为常规手段 —— 既脆弱，也与
    `PROTEST-2026-12-05.md` 的合规立场冲突；只在协议彻底断裂时考虑，并先做法律评估。
+
+---
+
+## 协议适配工作流
+
+上游变了怎么办，固化成五步。**不要跳步**，尤其是第 1 步和第 5 步。
+
+1. **先拿到证据。** 跑 `clients/python/live_probe.py --token … --compare <上次报告>`。
+   它给出哪条链路、什么状态码、响应形状有没有变。没有这一步的"修复"都是猜。
+2. **按现象分类。** 用本文的六个小节定位到 3 个以内候选文件：
+   403 → 签名（§1）；注册失败 → §2；密文 → §3；播放空门 → §4；空结果 → §5；池异常 → §6。
+   先排除"池空"和"我们自己改坏了"（`check_upstream_blobs.py`）。
+3. **推断新值。** 上游源码已删，只有三个信息源：
+   公开壳的 `lib/src/rust/` FRB 绑定、真实响应本身、以及 `docs/UPSTREAM.md` §1.8 记录的
+   本地 `11f463a9` 快照。**不要反编译 `prebuilt/core/*.so`** —— 见上文第 4 条。
+4. **三层验证。** 黄金向量（`crypto_vectors`）→ mock 契约（`cargo test --workspace`）→
+   live probe。三层都过才算修好；只过前两层说明线上行为没验证。
+5. **登记。** 在 `docs/UPSTREAM.md` 追加偏离与验证记录（含**行为影响**），
+   更新 `scripts/upstream-baseline.json`（`python scripts/gen_upstream_baseline.py --upstream <clone>`），
+   并把新常量写回本文对应小节。
+
+**什么时候该放弃某条链路**：如果上游把某个端点彻底关掉（持续 403 / 业务码拒绝），
+不要试图绕过。把它记进 `docs/PORTING-ANALYSIS.md` 的已知问题，让调用方知道这条链路不可用。

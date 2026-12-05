@@ -1,0 +1,126 @@
+# 运维手册
+
+本文覆盖**单实例部署**的日常操作：数据在哪、怎么备份、坏了怎么办、哪些事不能做。
+路径与行为均取自当前实现，不是约定 —— 与代码不一致时以代码为准，并请修正本文。
+
+多实例横向扩展**不在支持范围内**：设备注册量会成倍放大，风控更容易触发。
+
+---
+
+## 1. 数据目录布局
+
+| 路径 | 内容 | 备份必须 |
+|---|---|---|
+| `<data-dir>/pool.key` | 设备池主密钥，32 字节的十六进制（64 字符），以 `0600` 创建 | **是** |
+| `<data-dir>/config/device_pool.json` | 设备池（密钥存在后整体加密写入） | **是** |
+| `<data-dir>/config/config.json` | 首次启动种子化的配置 | 否（可重新生成） |
+| `<data-dir>/config/filter.json` | 首次启动种子化的过滤器 | 否 |
+| `<data-dir>/src/` | 媒体缓存：CENC 密文 + sidecar key，LRU 上限 512 MiB | 否（可重新下载） |
+
+**token 不在数据目录里。** 它来自 `--token` 或 `FQ_API_TOKENS`，必须单独记录（见 §5）。
+
+`pool.key` 与 `device_pool.json` **必须成对备份**：
+只有密钥没有池文件毫无意义，只有池文件没有密钥则服务**拒绝启动**。
+
+## 2. 备份与恢复
+
+```bash
+# 备份：两者一起打
+tar czf fqapi-backup-$(date +%F).tar.gz -C "$DATA_DIR" pool.key config/device_pool.json
+
+# 恢复：解到同一个 data-dir，然后正常启动
+tar xzf fqapi-backup-2026-12-05.tar.gz -C "$DATA_DIR"
+```
+
+**演练**（建议每季度一次，在测试机做）：
+
+1. 记录当前 `GET /readyz` 的 `devices` 数量。
+2. 停服务，备份，按上面的命令解到**另一个空目录**。
+3. 用 `--data-dir <新目录>` 启动，确认 `/readyz` 的 `devices` 与步骤 1 一致。
+4. 跑一次 `clients/python/live_probe.py --token … --compare <上次的 probe.json>`，
+   确认无漂移。
+
+第 3 步是唯一能证明"备份真的能用"的检查 —— 密钥正确但池文件是旧的这种情况，
+服务会正常启动，只是身份数量对不上。
+
+## 3. `pool.key` 丢了会发生什么
+
+**服务拒绝启动**，并给出明确报错：
+
+> `… is encrypted but no key is available. Restore pool.key or set FQ_POOL_KEY;
+> generating a new key here would discard every device identity in the pool.`
+
+这是刻意的：生成新密钥会让池读成空，全部设备身份被新注册的替换掉。
+所以恢复只有两条路：
+
+1. 从备份恢复 `pool.key`（首选）。
+2. 用 `FQ_POOL_KEY=<64 位十六进制>` 提供同一个密钥。**环境变量优先于文件**，
+   且文件不会被创建。
+
+如果两者都没有，只能接受"全部身份重新注册"：删掉 `config/device_pool.json`
+与 `pool.key`，让服务重新生成。代价是重新注册全部设备，且短时间内上游风控概率上升。
+
+**不支持密钥轮换。** `pool_crypto.rs` 有 `*_with_key` 变体，但没有任何轮换命令：
+用旧密钥解密全部身份、再用新密钥重加密，属于核心改动，需要单独立项。
+在此之前，"换密钥"等同于"丢弃全部身份"。
+
+## 4. 设备池异常处置
+
+| 现象 | 处置 |
+|---|---|
+| `/readyz` 长期 503、`devices: 0` | 冷启动要注册整池（5 台，每台间隔 2 秒），先等 10–20 秒。仍为 0 则看 `rust.log` 的注册错误，按 `docs/UPSTREAM-PROFILE.md` §2 定位 |
+| 池文件损坏 | 服务会把无法解析的池当空处理。先看备份；有备份就恢复 `pool.key` + `device_pool.json` |
+| 部分设备失效 | 401/403 会退役该设备，429/5xx/传输错误只重试不退役。属正常自愈，观察 `rust.log` 的退役记录 |
+| 按版本号批量退役 | `device/mod.rs` 在加载时退役"用别的 `version_code` 注册"的设备。升级上游版本号后出现批量退役是预期行为；旧池该字段为空表示未知，会被保留 |
+| 池文件是明文而密钥已就位 | `needs_migration` 会在启动时标记迁移，但 `save` 只在下一次变更时触发；空闲主机可能一直不迁移。主动触发一次写操作即可（或调用 `DevicePool::persist()`） |
+
+## 5. token
+
+- 来源：`--token <value>` 或 `FQ_API_TOKENS`（**没有配置 token 时服务拒绝启动**）。
+- 校验：Bearer；`/src/*` 另外接受 `?token=`（为上游客户端的缓存路径刻意保留，
+  代价是这些 URL 本身就是凭据 —— 不要把它们写进日志或贴到工单里）。
+- `--anonymous-read`：读接口免 token 的显式开关。**即使打开，三类路由仍强制要 token**：
+  `/api/v1/account/*`、媒体路径、需要 capability 的路由。
+- **轮换**：改 `--token` / `FQ_API_TOKENS` 后重启即可，旧 token 立即失效
+  （token 存在进程内存里，不落盘、不进缓存）。
+- **吊销**：同上；没有独立的吊销列表，因为没有持久化的会话。
+
+## 6. 部署基线
+
+- **默认只监听 `127.0.0.1`。** 要对外提供服务，必须放在反向代理后面并启用 TLS。
+- 进程自建 axum listener，核心的 loopback adapter 以 `ListenMode::Disabled` 启动 ——
+  否则它的读路由会在公开的、带鉴权的 listener 旁边开一个免鉴权的侧门。
+- `/api/v1/account/*` 会把用户的**上游 Cookie** 转发出去。**除非确实需要账号采集，
+  否则不要对外暴露这组路由**；它现在是"有 token 就能用"。
+- 管理页（`/admin`）用 token 登录换取 HttpOnly session cookie
+  （`Path=/admin; SameSite=Strict`，cookie 里不含 token 本身，会话随进程结束）。
+  **管理页不要直接暴露到公网**。
+
+## 7. 已知安全限制（尚未处理）
+
+这些是现状，不是建议。修它们需要单独立项。
+
+- **token 比较不是常量时间**（`auth.rs` 用 `Vec::contains`）。对高价值部署，
+  应视为需要前置代理层限速与日志告警。
+- **没有任何限速**：登录接口、API、管理页都没有。公网暴露时必须在反代层做。
+- **管理页没有 CSRF token**，目前靠 `SameSite=Strict` 缓解。
+- **`cargo audit` 未接入 CI**（可手动跑）。
+
+## 8. 可观测性
+
+当前可用：
+
+- **访问日志**：每个请求一行，含被拒的 401/413。
+- **`rust.log`**：核心侧日志，含注册、退役、播放门打点与上游错误分类。
+- **管理页**：最近请求列表与设备池视图。
+- **`GET /healthz`**（免 token）：进程存活 + `devices` 数量。
+- **`GET /readyz`**（免 token）：至少一台可用设备才 200。
+- **`clients/python/live_probe.py`**：手动只读探针，产出可对比的 JSON 报告。
+
+指标化（请求数/状态码/耗时、上游错误分类、池 gauge、播放门健康度、缓存字节数）
+见 §9。
+
+## 9. 指标
+
+尚未提供 `/metrics` 端点。在此之前，指标只能从 §8 的信号里人工读：
+池数量看 `/readyz`，错误分类看 `rust.log`，趋势看 `live_probe.py` 的对比报告。
