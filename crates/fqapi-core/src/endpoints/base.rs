@@ -10,12 +10,9 @@ use crate::upstream::{ClientError, PinnedDevice, UpstreamClient, UpstreamRequest
 
 pub const HOST_FQNOVEL: &str = "https://api5-normal-sinfonlineb.fqnovel.com";
 pub const HOST_FQNOVELA: &str = "https://api5-normal-sinfonlinea.fqnovel.com";
-pub const HOST_FQNOVELB: &str = "https://api5-normal-sinfonlineb.fqnovel.com";
 // 官方 7.0.9.32 抓包里搜索页走 c 域（plan/v、rank_list）；同集群，返回同构。
 pub const HOST_FQNOVELC: &str = "https://api5-normal-sinfonlinec.fqnovel.com";
 pub const HOST_NOVEL_SNSSDK: &str = "https://novel.snssdk.com";
-pub const HOST_READING_SNSSDK: &str = "https://reading.snssdk.com";
-pub const HOST_FANQIENOVEL: &str = "https://fanqienovel.com";
 pub const UA_DRAGON: &str = "com.dragon.read";
 pub const UA_ANDROID_BROWSER: &str = "Mozilla/5.0 (Linux; Android 13)";
 pub const UA_WINDOWS_BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
@@ -197,7 +194,7 @@ pub fn video_detail_headers() -> Vec<(String, String)> {
 
 pub fn video_detail_url() -> String {
     format!(
-        "{HOST_FQNOVELB}/novel/player/video_detail/v1/?iid={{install_id}}\
+        "{HOST_FQNOVEL}/novel/player/video_detail/v1/?iid={{install_id}}\
 &device_id={{device_id}}&ac=wifi&channel=update_64&aid=8662&app_name=novelread&version_code=71332&version_name=7.1.3.32&device_platform=android&os=android&ssmix=a&device_type=25053RT47C&device_brand=Redmi&language=zh&os_api=36&os_version=16&manifest_version_code=71332&resolution=1280*2772&dpi=520&update_version_code=71332&host_abi=arm64-v8a&dragon_device_type=phone&pv_player=71332&compliance_status=0&need_personal_recommend=1&player_so_load=1&is_android_pad_screen=0"
     )
 }

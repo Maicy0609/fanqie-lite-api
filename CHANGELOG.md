@@ -62,6 +62,25 @@
 - **`NOTICE` 的上游基线**由 `2c53f236`（1450 提交）更正为 `11f463a9`（1675 提交）。
 - **`README` 的测试数**由 376 更正为 393 passed（2 ignored）。
 
+### Removed
+
+- **`HOST_FQNOVELB`**：与 `HOST_FQNOVEL` 完全同值（都是 `api5-normal-sinfonlineb`），
+  唯一使用处改指后者，请求 URL 逐字节不变。
+- **`HOST_READING_SNSSDK`、`HOST_FANQIENOVEL`**：`pub` 但全工作区零使用。
+- **`config.admin`**（`token` / `update_server_url`）：声明了但从未被读取 —— 令牌来自
+  CLI/环境变量与令牌存储。两个字段会让运维以为 `admin.token` 有作用，实际没有。
+  删除后旧配置仍可加载（serde 忽略未知字段），已加测试钉住。
+
+### 技术债结论（P2-13 逐项判断）
+
+| 项 | 结论 | 理由 |
+|---|---|---|
+| `filter.rs` 空壳 | **不改** | 它不是空壳：`filter.json` 里每条路由 `enabled:false` 只是出厂状态，代码在路由命中时会读取该开关。删掉等于移除一个按配置生效的功能 |
+| `anti_crawler` 死配置 | **不改** | `dispatch.rs` 真的用它：`enabled` 且 `redirect_url` 非空时改写上游目标。同样只是出厂关闭 |
+| `config.admin` | **已删除** | 见上，从未被任何代码路径读取 |
+| `HOST_FQNOVEL` / `HOST_FQNOVELB` 重复 | **已合并** | 同值，合并后 URL 不变 |
+| 错误信封的可选 `code` | **不改** | 成功响应是上游原样的 `{code,message,data}`，服务端错误是 `{success:false,error}`。要补 `code` 得先定义它的取值语义（HTTP 状态码？上游业务码？），在没有客户端需求前不该凭空发明契约 |
+
 ## 已知问题
 
 - **`tests/playback_recovery.rs` 的两个用例对机器负载敏感**：
@@ -107,7 +126,7 @@
 上游刚在"发二进制不给源码"上出了问题，本项目不能重复。每次发布前逐项确认：
 
 - [ ] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`
-- [ ] `cargo test --workspace --locked`（当前基线 **424 passed / 2 ignored**）
+- [ ] `cargo test --workspace --locked`（当前基线 **425 passed / 2 ignored**）
 - [ ] `python scripts/check_api_doc.py`（67 路径 / 54 段 / 53 注册 api）
 - [ ] `python scripts/check_upstream_blobs.py`（与 `11f463a9` 的逐字节一致性）
 - [ ] `python clients/python/e2e.py --binary target/debug/fqapi-server.exe`

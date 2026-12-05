@@ -56,14 +56,6 @@ pub struct AntiCrawler {
     pub redirect_url: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct Admin {
-    #[serde(default)]
-    pub token: String,
-    #[serde(default)]
-    pub update_server_url: String,
-}
-
 /// Upstream identity: the parameters Fanqie changes now and then (app version,
 /// user-agent) without changing any protocol.
 ///
@@ -259,8 +251,6 @@ pub struct Config {
     #[serde(default)]
     pub anti_crawler: AntiCrawler,
     #[serde(default)]
-    pub admin: Admin,
-    #[serde(default)]
     pub upstream: UpstreamIdentity,
 }
 
@@ -291,6 +281,19 @@ mod tests {
         assert_eq!(config.upstream.version_code, "71332");
         assert_eq!(config.upstream.version_name, "7.1");
         assert_eq!(config.upstream.user_agent, "true");
+    }
+
+    #[test]
+    fn a_config_that_still_carries_the_removed_admin_section_parses() {
+        // `admin.token` and `admin.update_server_url` were declared but never
+        // read: tokens come from the CLI/environment and the token store. They
+        // were removed, and a config written while they existed must keep
+        // loading - serde ignores unknown fields by default.
+        let config: Config = serde_json::from_str(
+            r#"{"port":18921,"admin":{"token":"stale","update_server_url":"https://example.test"}}"#,
+        )
+        .expect("a stale admin section must not break the load");
+        assert_eq!(config.port, 18921);
     }
 
     #[test]
