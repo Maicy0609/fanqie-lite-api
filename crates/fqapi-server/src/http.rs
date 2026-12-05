@@ -56,6 +56,10 @@ pub struct AppState {
     pub gzip_json: bool,
     /// Counters behind `/metrics`; filled by the access-log middleware.
     pub metrics: Arc<crate::metrics::Metrics>,
+    /// Serve `/api/v1/account/*` (forwards a user's upstream cookie).
+    pub account_routes: bool,
+    /// Brute-force guard for the admin login endpoint.
+    pub login_guard: Arc<crate::admin::LoginGuard>,
 }
 
 impl AppState {
@@ -74,6 +78,8 @@ impl AppState {
             pretty_json: cfg.pretty_json,
             gzip_json: cfg.gzip_json,
             metrics: Arc::new(crate::metrics::Metrics::new()),
+            account_routes: cfg.account_routes,
+            login_guard: Arc::new(crate::admin::LoginGuard::default()),
         }
     }
 }

@@ -91,19 +91,31 @@ tar xzf fqapi-backup-2026-12-05.tar.gz -C "$DATA_DIR"
 - 进程自建 axum listener，核心的 loopback adapter 以 `ListenMode::Disabled` 启动 ——
   否则它的读路由会在公开的、带鉴权的 listener 旁边开一个免鉴权的侧门。
 - `/api/v1/account/*` 会把用户的**上游 Cookie** 转发出去。**除非确实需要账号采集，
-  否则不要对外暴露这组路由**；它现在是"有 token 就能用"。
+  否则用 `--no-account-routes`（或 `FQ_ACCOUNT_ROUTES=0`）关掉它** —— 关闭后这组路由
+  直接返回 `403`，持有有效 token 也进不去。默认开启是为了兼容既有部署；启动时会打印提示。
 - 管理页（`/admin`）用 token 登录换取 HttpOnly session cookie
   （`Path=/admin; SameSite=Strict`，cookie 里不含 token 本身，会话随进程结束）。
   **管理页不要直接暴露到公网**。
 
-## 7. 已知安全限制（尚未处理）
+## 7. 安全现状
 
-这些是现状，不是建议。修它们需要单独立项。
+**已做到的：**
 
-- **token 比较不是常量时间**（`auth.rs` 用 `Vec::contains`）。对高价值部署，
-  应视为需要前置代理层限速与日志告警。
-- **没有任何限速**：登录接口、API、管理页都没有。公网暴露时必须在反代层做。
+- **token 比较是常量时间**：`TokenStore::contains` 用 `constant_time_eq` 逐项比较并把结果
+  OR 起来，命中与否不因在列表中的位置而可区分。
+- **管理页登录有暴力破解限速**：60 秒窗口内 5 次失败后返回 `429` 并带 `Retry-After`；
+  成功登录清空窗口，所以误输两次不会把自己锁在门外。每个进程一份计数，重启即清零。
+- **管理页会话**：`HttpOnly` + `SameSite=Strict` + `Path=/admin`，cookie 里不含 token，
+  12 小时 TTL，随进程结束。
+- **account 路由可关闭**：`--no-account-routes` / `FQ_ACCOUNT_ROUTES=0` 时
+  `/api/v1/account/*` 直接返回 `403` —— 持有有效 token 也进不去。默认开启以兼容既有部署，
+  启动时会打印一行提示。
+
+**仍然没有的（需要单独立项）：**
+
+- **除登录外没有任何限速**：API、管理页的其余接口都没有。公网暴露时必须在反代层做。
 - **管理页没有 CSRF token**，目前靠 `SameSite=Strict` 缓解。
+- **token 没有作用域**：一把万能钥匙。只读/只写/管理的分离尚未实现。
 - **`cargo audit` 未接入 CI**（可手动跑）。
 
 ## 8. 可观测性

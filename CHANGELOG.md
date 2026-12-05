@@ -11,6 +11,13 @@
 
 ### Added
 
+- **管理页登录的暴力破解限速**：60 秒窗口内 5 次失败后 `/admin/login` 返回 `429` 并带
+  `Retry-After`；成功登录清空窗口，误输不会把自己锁在门外。计数按进程保存（放在
+  `AppState` 里，测试各自独立），重启即清零。
+- **account 路由开关**：`--no-account-routes` / `FQ_ACCOUNT_ROUTES=0` 时
+  `/api/v1/account/*` 直接返回 `403`，即使持有有效 token。默认开启以兼容既有部署
+  （这组路由会把用户的上游 Cookie 送进本进程），启动时打印一行提示。环境变量只接受
+  关闭语义：`1`/`true`/未知值都保持默认开启，避免误关。
 - **手写 `/metrics` 端点**（需 token）：Prometheus 文本格式，不引入任何依赖。提供
   `fqapi_build_info`、`fqapi_requests_total{status}`、`fqapi_request_duration_seconds_{count,sum,max}`、
   `fqapi_devices`、`fqapi_cache_bytes` / `fqapi_cache_entries`、以及播放门的
@@ -55,6 +62,15 @@
 - **`NOTICE` 的上游基线**由 `2c53f236`（1450 提交）更正为 `11f463a9`（1675 提交）。
 - **`README` 的测试数**由 376 更正为 393 passed（2 ignored）。
 
+## 已知问题
+
+- **`tests/playback_recovery.rs` 的两个用例对机器负载敏感**：
+  `a_second_all_empty_request_cannot_rotate_again_inside_the_cooldown` 与
+  `all_cooling_doors_are_probed_until_the_last_one_recovers` 依赖「第二轮请求落在门的
+  5 秒冷却窗口内」。高负载时两轮之间的间隔可能超过 5 秒，门已恢复，断言随之失败。
+  这两个文件与上游 `11f463a9` 逐字节一致，所以**不改测试**；遇到时先单独重跑确认。
+  已实测：同一份代码在空闲时连续 3 次全过，在刚跑完全量测试时偶发失败。
+
 ## [0.2.0] - 2026-11-22
 
 上游同步批次 4 / 5a / 5c / 6 / 7 / 8 全部落地，基线推进到 `2c53f236`。
@@ -91,7 +107,7 @@
 上游刚在"发二进制不给源码"上出了问题，本项目不能重复。每次发布前逐项确认：
 
 - [ ] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`
-- [ ] `cargo test --workspace --locked`（当前基线 **414 passed / 2 ignored**）
+- [ ] `cargo test --workspace --locked`（当前基线 **424 passed / 2 ignored**）
 - [ ] `python scripts/check_api_doc.py`（67 路径 / 54 段 / 53 注册 api）
 - [ ] `python scripts/check_upstream_blobs.py`（与 `11f463a9` 的逐字节一致性）
 - [ ] `python clients/python/e2e.py --binary target/debug/fqapi-server.exe`

@@ -40,6 +40,15 @@ pub async fn require_token(
     next: Next,
 ) -> Response {
     let path = request.uri().path().to_string();
+    if path.starts_with("/api/v1/account/") && !state.account_routes {
+        // These routes forward a user's upstream cookie into this process.
+        // Refusing them outright is stronger than requiring a token: a caller
+        // that holds a token should not be able to reach them by accident.
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "account routes are disabled on this server",
+        );
+    }
     if !needs_token(&path, state.anonymous_read) {
         return next.run(request).await;
     }

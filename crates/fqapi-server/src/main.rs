@@ -100,6 +100,17 @@ async fn run() -> Result<(), String> {
     eprintln!("  anonymous read: {}", cfg.anonymous_read);
     eprintln!("  deadline:       {}s", cfg.timeout.as_secs());
     eprintln!("  concurrency:    {}", cfg.max_concurrency);
+    if cfg.account_routes {
+        // Not a warning about a bug: these routes put a user's upstream cookie
+        // into this process, so an operator who does not need account capture
+        // should know they are on.
+        eprintln!(
+            "  account routes: ENABLED — /api/v1/account/* forwards a user's upstream \
+             cookie; pass --no-account-routes (or FQ_ACCOUNT_ROUTES=0) to refuse them"
+        );
+    } else {
+        eprintln!("  account routes: disabled");
+    }
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -213,6 +224,7 @@ mod tests {
             upstream_origin: String::new(),
             pretty_json: false,
             gzip_json: false,
+            account_routes: true,
         }
     }
 

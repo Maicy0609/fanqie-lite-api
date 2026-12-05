@@ -52,6 +52,10 @@ pub struct Config {
     /// gzip JSON responses for clients that send `Accept-Encoding`. Off by
     /// default so the wire format matches what earlier releases sent.
     pub gzip_json: bool,
+    /// Serve `/api/v1/account/*`, which forwards a user's upstream cookie.
+    /// On by default for compatibility; operators who do not need account
+    /// capture should turn it off (`--no-account-routes` / `FQ_ACCOUNT_ROUTES=0`).
+    pub account_routes: bool,
 }
 
 pub enum ParseOutcome {
@@ -79,6 +83,7 @@ pub fn parse_from(
     let mut upstream_origin: Option<String> = None;
     let mut pretty_json = false;
     let mut gzip_json = false;
+    let mut account_routes = true;
 
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -109,6 +114,7 @@ pub fn parse_from(
             "--upstream-origin" => upstream_origin = Some(value("--upstream-origin")?),
             "--pretty-json" => pretty_json = true,
             "--gzip-json" => gzip_json = true,
+            "--no-account-routes" => account_routes = false,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -134,6 +140,19 @@ pub fn parse_from(
     }
     if !gzip_json {
         gzip_json = matches!(env("FQ_GZIP_JSON").as_deref(), Some("1" | "true"));
+    }
+    // Opt-out, so the environment can only turn it off: an explicit "1" leaves
+    // the default in place, and an unknown value must not silently disable a
+    // route family.
+    if account_routes {
+        if let Some(raw) = env("FQ_ACCOUNT_ROUTES") {
+            if matches!(
+                raw.trim().to_ascii_lowercase().as_str(),
+                "0" | "false" | "no" | "off"
+            ) {
+                account_routes = false;
+            }
+        }
     }
     if let Some(raw) = env("FQ_CORS_ORIGINS") {
         push_list(&mut cors_origins, &raw);
@@ -178,6 +197,7 @@ pub fn parse_from(
             .unwrap_or_default(),
         pretty_json,
         gzip_json,
+        account_routes,
     })))
 }
 
@@ -218,6 +238,33 @@ mod tests {
         assert!(cfg.tokens.is_empty(), "no token is configured by default");
         assert!(!cfg.anonymous_read);
         assert!(cfg.cors_origins.is_empty());
+    }
+
+    #[test]
+    fn account_routes_are_on_by_default_and_opt_out_only() {
+        let cfg = run(&[], &[]).expect("defaults");
+        assert!(
+            cfg.account_routes,
+            "existing deployments must keep working without a flag"
+        );
+
+        let cfg = run(&["--no-account-routes"], &[]).expect("flag");
+        assert!(!cfg.account_routes);
+
+        for value in ["0", "false", "no", "off", " FALSE "] {
+            let cfg = run(&[], &[("FQ_ACCOUNT_ROUTES", value)]).expect("env");
+            assert!(!cfg.account_routes, "{value} must disable account routes");
+        }
+
+        // An affirmative or unknown value must not silently disable a route
+        // family that forwards a user's upstream cookie.
+        for value in ["1", "true", "yes", "maybe"] {
+            let cfg = run(&[], &[("FQ_ACCOUNT_ROUTES", value)]).expect("env");
+            assert!(
+                cfg.account_routes,
+                "{value} must leave the default in place"
+            );
+        }
     }
 
     #[test]

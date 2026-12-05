@@ -206,7 +206,7 @@ async fn mock_handler(request: axum::extract::Request) -> AxumResponse {
 }
 
 async fn start(token: &str, anonymous_read: bool, devices: usize) -> Harness {
-    start_with(token, anonymous_read, devices, false, false).await
+    start_with(token, anonymous_read, devices, false, false, true).await
 }
 
 async fn start_with(
@@ -215,6 +215,7 @@ async fn start_with(
     devices: usize,
     pretty_json: bool,
     gzip_json: bool,
+    account_routes: bool,
 ) -> Harness {
     install_crypto_provider();
     let dir = temp_dir(if anonymous_read { "anon" } else { "auth" });
@@ -233,6 +234,7 @@ async fn start_with(
         upstream_origin: String::new(),
         pretty_json,
         gzip_json,
+        account_routes,
     };
     let app = router(AppState::from_config(server, &cfg)).expect("router");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -329,7 +331,7 @@ async fn api_with_a_token_reaches_the_upstream() {
 
 #[tokio::test]
 async fn pretty_json_is_opt_in() {
-    let h = start_with("secret", false, 5, true, false).await;
+    let h = start_with("secret", false, 5, true, false, true).await;
     let response = client()
         .get(h.url("/api/v1/search?query=x"))
         .bearer_auth("secret")
@@ -364,7 +366,7 @@ async fn pretty_json_is_opt_in() {
 
 #[tokio::test]
 async fn gzip_json_negotiates_and_leaves_media_alone() {
-    let h = start_with("secret", false, 5, true, true).await;
+    let h = start_with("secret", false, 5, true, true, true).await;
 
     let response = client()
         .get(h.url("/api/v1/search?query=x"))
@@ -870,4 +872,99 @@ async fn metrics_reports_requests_devices_and_doors() {
     // without runtime::init_core), so the cache series must be absent rather
     // than reported as zero.
     assert!(!body.contains("fqapi_cache_bytes"), "{body}");
+}
+
+#[tokio::test]
+async fn the_sixth_bad_login_is_rate_limited() {
+    let h = start("secret", false, 5).await;
+    for attempt in 1..=5 {
+        let response = client()
+            .post(h.url("/admin/login"))
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body("token=guess")
+            .send()
+            .await
+            .expect("login");
+        assert_eq!(
+            response.status(),
+            401,
+            "attempt {attempt} must still be answered"
+        );
+    }
+
+    let response = client()
+        .post(h.url("/admin/login"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("token=guess")
+        .send()
+        .await
+        .expect("login");
+    assert_eq!(response.status(), 429, "the sixth guess must be refused");
+    let retry_after = response
+        .headers()
+        .get(header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .expect("a 429 must say how long to wait");
+    assert!((1..=60).contains(&retry_after), "retry_after={retry_after}");
+}
+
+#[tokio::test]
+async fn a_successful_login_clears_the_rate_limit() {
+    let h = start("secret", false, 5).await;
+    for _ in 0..4 {
+        let response = client()
+            .post(h.url("/admin/login"))
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body("token=guess")
+            .send()
+            .await
+            .expect("login");
+        assert_eq!(response.status(), 401);
+    }
+    // Four failures leave the window open, and a success must clear it so an
+    // operator who mistyped is not locked out afterwards.
+    let cookie = login(&h, "secret").await;
+    assert!(cookie.starts_with("fq_admin="), "{cookie}");
+
+    let response = client()
+        .post(h.url("/admin/login"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("token=guess")
+        .send()
+        .await
+        .expect("login");
+    assert_eq!(response.status(), 401, "the window must have been cleared");
+}
+
+#[tokio::test]
+async fn account_routes_are_refused_when_disabled() {
+    let h = start_with("secret", false, 5, false, false, false).await;
+    let response = client()
+        .get(h.url("/api/v1/account/fanqie/library"))
+        .bearer_auth("secret")
+        .send()
+        .await
+        .expect("get");
+    assert_eq!(
+        response.status(),
+        403,
+        "a caller holding a valid token must still not reach a disabled family"
+    );
+}
+
+#[tokio::test]
+async fn account_routes_are_not_refused_when_enabled() {
+    let h = start_with("secret", false, 5, false, false, true).await;
+    let response = client()
+        .get(h.url("/api/v1/account/fanqie/library"))
+        .bearer_auth("secret")
+        .send()
+        .await
+        .expect("get");
+    assert_ne!(
+        response.status(),
+        403,
+        "the default must stay backward compatible"
+    );
 }

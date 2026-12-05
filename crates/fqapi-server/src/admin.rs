@@ -32,6 +32,59 @@ const MAX_LOGIN_BODY: usize = 8 * 1024;
 /// Request history rows the page asks for.
 const HISTORY_ROWS: usize = 100;
 
+/// Failed logins allowed inside [`LOGIN_WINDOW`] before the endpoint starts
+/// answering 429.
+const LOGIN_MAX_FAILURES: usize = 5;
+/// How long a failed login counts against the limit.
+const LOGIN_WINDOW: Duration = Duration::from_secs(60);
+
+/// Sliding-window failure counter for `/admin/login`.
+///
+/// A token is a bearer credential, so the login endpoint is worth brute-forcing.
+/// Five guesses a minute makes that useless without locking out an operator who
+/// mistypes twice; a successful login clears the window.
+///
+/// One guard lives in `AppState`, so every harness in the tests gets its own and
+/// no test can lock another out.
+#[derive(Default)]
+pub struct LoginGuard {
+    failures: Mutex<Vec<Instant>>,
+}
+
+impl LoginGuard {
+    /// Seconds the caller must wait, or `None` while the endpoint is open.
+    pub fn retry_after(&self) -> Option<u64> {
+        let mut failures = self
+            .failures
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let now = Instant::now();
+        // Insertion order is chronological, so pruning the window leaves the
+        // oldest entry first.
+        failures.retain(|at| now.duration_since(*at) < LOGIN_WINDOW);
+        if failures.len() < LOGIN_MAX_FAILURES {
+            return None;
+        }
+        let oldest = failures[0];
+        let waited = now.duration_since(oldest);
+        Some(LOGIN_WINDOW.saturating_sub(waited).as_secs().max(1))
+    }
+
+    pub fn record_failure(&self) {
+        self.failures
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(Instant::now());
+    }
+
+    pub fn clear(&self) {
+        self.failures
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clear();
+    }
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin", get(page))
@@ -49,6 +102,15 @@ async fn page() -> Response {
 }
 
 async fn login(State(state): State<AppState>, request: Request) -> Response {
+    // Checked before the body is read: a locked-out caller should not be able to
+    // make the server parse anything.
+    if let Some(seconds) = state.login_guard.retry_after() {
+        let mut response = json_error(StatusCode::TOO_MANY_REQUESTS, "登录尝试过多，请稍后再试");
+        if let Ok(value) = HeaderValue::from_str(&seconds.to_string()) {
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        return response;
+    }
     let body = match axum::body::to_bytes(request.into_body(), MAX_LOGIN_BODY).await {
         Ok(body) => body,
         Err(_) => return json_error(StatusCode::BAD_REQUEST, "登录请求过大"),
@@ -56,8 +118,10 @@ async fn login(State(state): State<AppState>, request: Request) -> Response {
     let params = Params::parse(&String::from_utf8_lossy(&body));
     let token = params.get("token").unwrap_or("").trim();
     if !state.tokens.contains(token) {
+        state.login_guard.record_failure();
         return json_error(StatusCode::UNAUTHORIZED, "令牌无效");
     }
+    state.login_guard.clear();
     let session = new_session(&state);
     let cookie = format!(
         "{COOKIE}={session}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age={}",
@@ -267,6 +331,71 @@ pub fn sessions() -> Sessions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fresh_guard_lets_logins_through() {
+        let guard = LoginGuard::default();
+        assert_eq!(guard.retry_after(), None);
+    }
+
+    #[test]
+    fn the_limit_trips_on_the_fifth_failure_and_not_before() {
+        let guard = LoginGuard::default();
+        for _ in 0..LOGIN_MAX_FAILURES - 1 {
+            guard.record_failure();
+            assert_eq!(guard.retry_after(), None, "four guesses must stay open");
+        }
+        guard.record_failure();
+        let wait = guard
+            .retry_after()
+            .expect("the fifth failure locks the endpoint");
+        assert!((1..=LOGIN_WINDOW.as_secs()).contains(&wait), "wait={wait}");
+    }
+
+    #[test]
+    fn a_success_clears_the_window() {
+        let guard = LoginGuard::default();
+        for _ in 0..LOGIN_MAX_FAILURES {
+            guard.record_failure();
+        }
+        assert!(guard.retry_after().is_some());
+        guard.clear();
+        assert_eq!(guard.retry_after(), None);
+    }
+
+    #[test]
+    fn failures_outside_the_window_are_pruned() {
+        let guard = LoginGuard::default();
+        {
+            let mut failures = guard.failures.lock().expect("lock");
+            let stale = Instant::now() - LOGIN_WINDOW - Duration::from_secs(1);
+            for _ in 0..LOGIN_MAX_FAILURES {
+                failures.push(stale);
+            }
+        }
+        assert_eq!(
+            guard.retry_after(),
+            None,
+            "a full window of expired failures must not lock the endpoint"
+        );
+    }
+
+    #[test]
+    fn the_wait_shrinks_as_the_window_ages() {
+        let guard = LoginGuard::default();
+        {
+            let mut failures = guard.failures.lock().expect("lock");
+            let aged = Instant::now() - (LOGIN_WINDOW - Duration::from_secs(10));
+            for _ in 0..LOGIN_MAX_FAILURES {
+                failures.push(aged);
+            }
+        }
+        let wait = guard.retry_after().expect("locked");
+        assert!(
+            wait <= 10,
+            "the wait must reflect the oldest failure, got {wait}"
+        );
+    }
 
     #[test]
     fn cache_stats_counts_flat_files_only() {
