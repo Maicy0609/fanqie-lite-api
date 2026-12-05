@@ -115,7 +115,7 @@
 
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
-| GET | `/api/v1/videos/{video_id}` | — | `mode` | 播放源。`mode=stream` 返回 `{video_url, key_hex, variants[]}` |
+| GET | `/api/v1/videos/{video_id}` | — | `mode` `transcode` | 播放源。`mode=stream` 返回 `{video_url, key_hex, variants[]}`；`transcode=1` 表示调用方自带 bytevc2 转码器，服务端放宽编码门禁返回 bytevc2 源，不传则保持严格门禁（bytevc2 档位被拒） |
 | GET | `/api/v1/videos/{video_id}/detail` | — | — | 剧集详情 |
 | GET | `/api/v1/videos/{video_id}/danmaku` | `series_id` | `start_offset_time` `playlet_item_duration` `cursor` | 弹幕。`vid` 作 `group_id`，`series_id` 作 `book_id`；`playlet_item_duration` 单位是秒 |
 | POST | `/api/v1/videos/{video_id}/danmaku/add` | `text` `series_id` | — | 发弹幕（写，需令牌） |

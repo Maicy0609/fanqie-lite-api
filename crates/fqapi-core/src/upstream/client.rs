@@ -8,6 +8,7 @@ use md5::{Digest, Md5};
 use crate::device::{Device, DevicePool};
 use crate::sign::Manager;
 use crate::upstream::http::{HttpTransport, TransportError};
+use crate::upstream::playback_identity::{PlaybackDevice, PlaybackIdentity};
 
 pub const DEFAULT_USER_AGENT: &str = "com.dragon.read/66732 (Linux; U; Android 10; zh_CN; Pixel 4 XL; Build/QD1A.190821.007;tt-ok/3.12.13.4-tiktok)";
 
@@ -117,6 +118,8 @@ pub struct UpstreamClient {
     /// therefore every signature input - are untouched, so a local mock server
     /// can answer real signed requests without touching the network.
     mock_origin: Option<String>,
+    /// Anonymous playback identity, intentionally separate from the pool.
+    playback_identity: PlaybackIdentity,
 }
 
 impl UpstreamClient {
@@ -138,12 +141,14 @@ impl UpstreamClient {
         sign: Manager,
         mock_origin: Option<String>,
     ) -> Result<Self, String> {
+        let playback_identity = PlaybackIdentity::new(mock_origin.clone())?;
         Ok(UpstreamClient {
             http: HttpTransport::new(15)?,
             sign,
             pool,
             max_retries: 3,
             mock_origin,
+            playback_identity,
         })
     }
 
@@ -226,18 +231,29 @@ impl UpstreamClient {
         }
 
         if let Some(trace) = super::playback_trace::current() {
+            let envelope = if crate::sign::v5::playback_envelope_is_full(query) {
+                "full"
+            } else {
+                "legacy"
+            };
+            trace
+                .exchange
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .envelope = envelope;
             let body = req.body.as_deref().unwrap_or_default();
             let stub = hex::encode_upper(Md5::digest(body));
             let stub_matches = headers.iter().any(|(name, value)| {
                 name.eq_ignore_ascii_case("x-ss-stub") && value.eq_ignore_ascii_case(&stub)
             });
             log::info!(
-                "v5 trace request={} purpose={} attempt={} device={} in_flight={} event=send body_bytes={} stub_matches={stub_matches}",
+                "v5 trace request={} purpose={} attempt={} device={} in_flight={} event=send route={} envelope={envelope} body_bytes={} stub_matches={stub_matches}",
                 trace.request_id,
                 trace.purpose,
                 trace.attempt,
                 trace.device_tag,
                 trace.in_flight,
+                trace.route,
                 body.len(),
             );
         }
@@ -525,6 +541,9 @@ impl UpstreamClient {
                 Err(err) => {
                     last_err = Some(err.clone());
                     if err.is_device_failed() {
+                        if Self::speculative_playback() {
+                            return Err(err);
+                        }
                         if super::budget::remaining().is_some_and(|left| left.is_zero()) {
                             return Err(err);
                         }
@@ -595,6 +614,9 @@ impl UpstreamClient {
                 Err(err) => {
                     last_err = Some(err.clone());
                     if err.is_device_failed() {
+                        if Self::speculative_playback() {
+                            return Err(err);
+                        }
                         if super::budget::remaining().is_some_and(|left| left.is_zero()) {
                             return Err(err);
                         }
@@ -624,10 +646,21 @@ impl UpstreamClient {
                 return Ok(device);
             }
         }
+        if Self::speculative_playback() {
+            return self
+                .pool
+                .get_excluding("")
+                .await
+                .map_err(|_| ClientError::Other("no playback device available".to_string()));
+        }
         self.pool
             .get()
             .await
             .map_err(|e| ClientError::Other(format!("get device: {e}")))
+    }
+
+    fn speculative_playback() -> bool {
+        super::playback_trace::current().is_some_and(|trace| trace.purpose == "prefetch")
     }
 
     /// Body-only wrapper kept for callers that do not need the identity that
@@ -637,6 +670,78 @@ impl UpstreamClient {
         if data.is_empty() {
             return Err(ClientError::EmptyPlaybackBody);
         }
+        Ok(data)
+    }
+
+    /// Calls the enhanced anonymous V5 playback door.
+    ///
+    /// The identity never enters `DevicePool`, so this path neither reads nor
+    /// writes the generic playback pin. An empty HTTP 200 body may refresh the
+    /// cached anonymous identity once, paced by the identity cache; it is then
+    /// returned as an empty body so the endpoint's route ladder can fall back.
+    pub async fn anonymous_playback(
+        &self,
+        base: &str,
+        body: &[u8],
+    ) -> Result<(Vec<u8>, String), ClientError> {
+        let device = self
+            .playback_identity
+            .current()
+            .await
+            .map_err(ClientError::Other)?;
+        let data = self
+            .send_anonymous_playback_once(base, body, &device)
+            .await?;
+        if !data.is_empty() {
+            return Ok((data, device.device_id));
+        }
+        log::info!("v5 playback empty response route=anon event=refresh");
+        match self
+            .playback_identity
+            .refresh_after_empty(&device.device_id)
+            .await
+        {
+            Ok(Some(refreshed)) => {
+                let data = self
+                    .send_anonymous_playback_once(base, body, &refreshed)
+                    .await?;
+                Ok((data, refreshed.device_id))
+            }
+            Ok(None) => Ok((Vec::new(), device.device_id)),
+            Err(error) => Err(ClientError::Other(error)),
+        }
+    }
+
+    async fn send_anonymous_playback_once(
+        &self,
+        base: &str,
+        body: &[u8],
+        device: &PlaybackDevice,
+    ) -> Result<Vec<u8>, ClientError> {
+        let identity = crate::sign::v5::AnonymousV5Identity {
+            device_id: &device.device_id,
+            install_id: &device.install_id,
+            cdid: &device.cdid,
+            egdi: &device.egdi,
+        };
+        let send = self.do_resp_with_transient_retry(
+            || {
+                let signed = crate::sign::v5::sign_anonymous_playback_v5(base, body, &identity)
+                    .map_err(ClientError::Other)?;
+                Ok(UpstreamRequest {
+                    method: Some("POST".to_string()),
+                    url: signed.url,
+                    body: Some(body.to_vec()),
+                    headers: signed.headers,
+                    no_sign: true,
+                    pin: None,
+                })
+            },
+            Some(crate::upstream::http::API_BODY_LIMIT_BYTES),
+            true,
+            false,
+        );
+        let (data, _) = super::playback_trace::with_device(&device.device_id, send).await?;
         Ok(data)
     }
 
@@ -665,20 +770,22 @@ impl UpstreamClient {
 }
 
 pub fn substitute_device(raw_url: &str, dev: &Device) -> String {
-    // Pools written before `openudid` was tracked have an empty value, so fall
-    // back to this device's own id rather than emitting an empty query
-    // parameter, which upstream would read as a malformed request.
-    let openudid = if dev.openudid.is_empty() {
-        &dev.device_id
-    } else {
-        &dev.openudid
+    let openudid = match dev.openudid.as_str() {
+        "" => dev.device_id.as_str(),
+        value => value,
     };
-    raw_url
-        .replace("{device_id}", &dev.device_id)
-        .replace("{install_id}", &dev.install_id)
-        .replace("{secret_key}", &dev.secret_key)
-        .replace("{cdid}", &dev.cdid)
-        .replace("{openudid}", openudid)
+    // Each stage also expands later tokens introduced by an earlier value.
+    [
+        ("{device_id}", dev.device_id.as_str()),
+        ("{install_id}", dev.install_id.as_str()),
+        ("{secret_key}", dev.secret_key.as_str()),
+        ("{cdid}", dev.cdid.as_str()),
+        ("{openudid}", openudid),
+    ]
+    .into_iter()
+    .fold(raw_url.to_owned(), |url, (token, value)| {
+        url.replace(token, value)
+    })
 }
 
 #[cfg(test)]
@@ -687,63 +794,80 @@ mod tests {
     use crate::device::Device;
     use std::time::Duration;
 
-    fn device(openudid: &str) -> Device {
+    fn pooled_device(openudid: &str) -> Device {
         Device {
-            device_id: "0123456789abcdef".to_string(),
-            install_id: "9876543210".to_string(),
-            secret_key: "abcd".to_string(),
+            device_id: "pool-device".into(),
+            install_id: "pool-install".into(),
+            secret_key: "pool-secret".into(),
             platform: "android".to_string(),
             status: "active".to_string(),
             created_time: "2026-01-01 00:00:00".to_string(),
             last_used: "2026-01-01 00:00:00".to_string(),
             use_count: 0,
-            cdid: "cdid-from-pool".to_string(),
-            openudid: openudid.to_string(),
+            cdid: "pool-cdid".into(),
+            openudid: openudid.into(),
             registered_version_code: String::new(),
         }
     }
 
-    // Every device scoped identifier has to come from the pool entry the
-    // request layer picked. A literal left in a URL template would pin every
-    // install of the app to the same value, so these tests pin the
-    // substitution behaviour rather than any particular identifier format.
     #[test]
-    fn substitutes_every_device_scoped_placeholder() {
-        let url = substitute_device(
-            "https://example.invalid/?iid={install_id}&device_id={device_id}\
-&cdid={cdid}&openudid={openudid}&secret_key={secret_key}",
-            &device("openudid-from-pool"),
-        );
+    fn expands_the_selected_identity_in_token_order() {
+        let template = "https://example.invalid/?device_id={device_id}&iid={install_id}\
+&key={secret_key}&cdid={cdid}&openudid={openudid}&again={openudid}&unknown={other}";
+        let mut selected = pooled_device("pool-open");
         assert_eq!(
-            url,
-            "https://example.invalid/?iid=9876543210&device_id=0123456789abcdef\
-&cdid=cdid-from-pool&openudid=openudid-from-pool&secret_key=abcd"
+            substitute_device(template, &selected),
+            "https://example.invalid/?device_id=pool-device&iid=pool-install\
+&key=pool-secret&cdid=pool-cdid&openudid=pool-open&again=pool-open&unknown={other}"
         );
-        assert!(
-            !url.contains('{'),
-            "no placeholder may survive substitution"
+
+        // A value can introduce a later token; the next stage must expand it.
+        selected.device_id = "{install_id}".into();
+        selected.install_id = "{secret_key}".into();
+        selected.secret_key = "{cdid}".into();
+        selected.cdid = "{openudid}".into();
+        assert_eq!(
+            substitute_device(template, &selected),
+            "https://example.invalid/?device_id=pool-open&iid=pool-open\
+&key=pool-open&cdid=pool-open&openudid=pool-open&again=pool-open&unknown={other}"
+        );
+        // Tokens introduced by the final stage are not revisited.
+        selected.openudid = "{device_id}".into();
+        assert_eq!(
+            substitute_device("{device_id}|{openudid}", &selected),
+            "{device_id}|{device_id}"
         );
     }
 
     #[test]
     fn a_pool_entry_without_openudid_falls_back_to_its_own_device_id() {
-        // Pools written before `openudid` was recorded deserialize with an
-        // empty value. Substituting that empty string would send upstream a
-        // malformed empty parameter, so the device's own id stands in.
-        let url = substitute_device("https://example.invalid/?openudid={openudid}", &device(""));
-        assert_eq!(url, "https://example.invalid/?openudid=0123456789abcdef");
+        let mut legacy = pooled_device("");
+        legacy.cdid.clear();
+        assert_eq!(
+            substitute_device("openudid={openudid}&cdid={cdid}", &legacy),
+            "openudid=pool-device&cdid="
+        );
+        legacy.device_id = "{install_id}".into();
+        assert_eq!(
+            substitute_device("device_id={device_id}&openudid={openudid}", &legacy),
+            "device_id=pool-install&openudid={install_id}"
+        );
     }
 
     #[test]
     fn a_pool_entry_without_openudid_does_not_leak_another_devices_identifier() {
-        let legacy_url =
-            substitute_device("https://example.invalid/?openudid={openudid}", &device(""));
-        let fresh_url = substitute_device(
-            "https://example.invalid/?openudid={openudid}",
-            &device("openudid-from-pool"),
+        let template = "device_id={device_id}&openudid={openudid}";
+        let legacy = pooled_device("");
+        let mut fresh = pooled_device("fresh-open");
+        fresh.device_id = "fresh-device".into();
+        assert_eq!(
+            substitute_device(template, &fresh),
+            "device_id=fresh-device&openudid=fresh-open"
         );
-        assert_ne!(legacy_url, fresh_url);
-        assert!(!legacy_url.contains("openudid-from-pool"));
+        assert_eq!(
+            substitute_device(template, &legacy),
+            "device_id=pool-device&openudid=pool-device"
+        );
     }
 
     // `Retry-After` must shorten a backoff, never stall a request behind a

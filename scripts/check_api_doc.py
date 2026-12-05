@@ -213,6 +213,21 @@ def module_params(path: Path) -> Set[str]:
     """Query params plus request-body fields a module reads."""
     text = path.read_text(encoding="utf-8")
     params = set(re.findall(r'get_str\("([a-z_0-9]+)"\)', text))
+    # Some routes read a parameter through a module-level constant
+    # (`const TRANSCODE_PARAM: &str = "transcode";` then
+    # `params.get_str(TRANSCODE_PARAM)`), so the literal never sits next to the
+    # call. Resolve the constant names this module actually passes to `get_str`;
+    # a constant imported from elsewhere stays unresolved on purpose, because a
+    # param the router injects is not a public query parameter.
+    consts = dict(
+        re.findall(
+            r'const\s+([A-Z_][A-Z0-9_]*)\s*:\s*&str\s*=\s*"([A-Za-z_][A-Za-z0-9_]*)"',
+            text,
+        )
+    )
+    for name in re.findall(r"get_str\(([A-Z_][A-Z0-9_]*)\)", text):
+        if name in consts:
+            params.add(consts[name])
     # Shuqi routes read aliased params through `pick(params, &[...])` instead of
     # one `get_str` per name, so the literals live in an array. Scan those too.
     for array in re.findall(r"pick\(\s*params\s*,\s*&\[(.*?)\]", text, re.S):
