@@ -80,15 +80,21 @@ struct AppState {
 /// modern Windows; the raw WinSock code 10048 covers older paths that surface
 /// `ErrorKind::Other` instead. Any other failure (permission, a bad address,
 /// no free descriptor) is a real misconfiguration and must stay visible.
+///
+/// Split per platform rather than written as one `if` chain with a trailing
+/// `false`: on Unix the `#[cfg(windows)]` arm disappears and the chain becomes
+/// `if cond { return true; } false`, which clippy 1.100 flags under
+/// `-D warnings`. Both bodies are single expressions, so neither platform has
+/// that shape.
+#[cfg(windows)]
 fn is_port_in_use(error: &std::io::Error) -> bool {
-    if error.kind() == std::io::ErrorKind::AddrInUse {
-        return true;
-    }
-    #[cfg(windows)]
-    if error.raw_os_error() == Some(10048) {
-        return true;
-    }
-    false
+    error.kind() == std::io::ErrorKind::AddrInUse || error.raw_os_error() == Some(10048)
+}
+
+/// Unix only ever reports `AddrInUse`; see the Windows variant above.
+#[cfg(not(windows))]
+fn is_port_in_use(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::AddrInUse
 }
 
 /// Tries the requested port, then successive ports if it is occupied.

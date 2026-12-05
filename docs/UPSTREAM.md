@@ -48,7 +48,7 @@ fqapp/rust/Cargo.toml    →  crates/fqapi-core/Cargo.toml  (已裁剪，见 §3
 | 2026-11-21 | `6bfd81d..2c53f236`（28 个非 merge 提交） | L0/L1/L2（第 6/7 批）：`77d615e` 与 `0bb7497` 补齐、短篇 `ugc-stories`、`MultiGzDecoder`、正文解密错误上抛、设备身份外置（`config.upstream`）+ `registered_version_code` 版本退役、账号传输改走 `account_transport()`，见 §1.4 | — |
 | 2026-11-21 | 同上 | L3（第 8 批）：短剧 V5 播放链全部落地——`sign/v5*`、`upstream/playback_{routes,trace}.rs`、`network.rs` 代理策略、`video.rs` 双门回退与身份轮换、`base.rs` 的 `v5_playback*` 包装，见 §1.5 | `desktop_media.rs` / `desktop_fetch.rs` / `frb_generated.rs` / `network_proxy_tests.rs`（桌面与 FFI，服务端不适用） |
 | 2026-12-05 | `2d0d6495..11f463a9`（25 个非 merge 提交） | L0/L1（第 9 批）：段评回复命名空间四元组、端口占用顺延、目录 query 插入顺序、设备注册小改，见 §1.7 | — |
-| 2026-12-05 | 同上 | L2/L3（第 10 批）：匿名 V5 播放签名、`upstream/playback_identity.rs`、门健康度与打点增强、`device/crypto.rs`，见 §1.7 | 第 11 批（设备身份展开重写 `8006e89d`）**暂缓**，理由见 §1.7；`flate2` 换 zlib 后端待决，见 §3.3 |
+| 2026-12-05 | 同上 | L2/L3（第 10 批）：匿名 V5 播放签名、`upstream/playback_identity.rs`、门健康度与打点增强、`device/crypto.rs`，见 §1.7 | 第 11 批（设备身份展开重写 `8006e89d`）**暂缓**，理由见 §1.7；`flate2` 已换 zlib 后端，见 §3.3 / §4.14 |
 
 **口径**：范围按拓扑算（`git log <基线>..origin/master -- rust/`），不按提交时间。
 `07cfb22` 之后有 17 个提交的 author date 早于 2026-10-31 11:41，但它们是 10-31 20:57
@@ -297,6 +297,7 @@ Phase 0 的目标是"骨架，不改行为"。因此偏离只有"删掉不存在
 | 6 | `src/device/mod.rs` | 新增 `pub async fn devices()`（5 行）：返回池内设备的副本，供管理页展示 | 无（只读拷贝，`secret_key` 由调用方脱敏） |
 | 增量 | `src/endpoints/video.rs` | `apply_cenc_index` 由 `pub(crate)` 改为 `pub` | 无（同一实现；上游只在同 crate 的 `server.rs` 里调用，本项目的 `fqapi-server` 需要跨 crate 流式解密） |
 | 增量 | `src/server.rs` | `handler()` 里的 `use crate::api::{race_dispatch, RaceOutcome}` 改为 `use crate::runtime::…` | 无（§3.2 重命名的连带影响：上游 `5b536cf` 新增的引用要跟着改路径） |
+| 增量 | `src/server.rs` | `is_port_in_use` 拆成 `#[cfg(windows)]` / `#[cfg(not(windows))]` 两个单表达式函数。上游写成一个 `if` 链 + 结尾 `false`；在 Linux 上 `#[cfg(windows)]` 臂被裁掉后它退化成 `if cond { return true; } false`，被 clippy 1.100 的 `needless_bool` 判为错误（CI 的 clippy 跑在 ubuntu） | 无（两平台行为等价） |
 | 0 | `src/core_log.rs` | 删 `android_logger` 分支：`LOGCAT_TAG` 常量、`CoreLogger.android` 字段、`new()` 中的初始化、`log()` 中的镜像、`flush()` 中的转发；文档注释同步 | **有**：不再镜像到 logcat（服务端没有 logcat） |
 | 4 | `src/core_log.rs` | `log()` 写完文件后把同一行 `println!` 到 stdout（3 行） | **有**：容器只采集 stdout，否则 `docker logs` 里看不到任何核心诊断 |
 | 0 | `Cargo.toml` | 删 `flutter_rust_bridge`、`android_logger`、`[build-dependencies] cc`、`crate-type` 改为 `["rlib"]`；第 8 批恢复 `reqwest` 的 `socks` feature 与 `[target.'cfg(any(windows, target_os = "linux"))'.dependencies] reqwest/blocking`（`network.rs` 需要） | 无 |
@@ -304,7 +305,7 @@ Phase 0 的目标是"骨架，不改行为"。因此偏离只有"删掉不存在
 | 增量 | `src/config.rs` | 删掉 `the_shipped_config_json_still_parses`：上游读 APK 资产 `../assets/config/config.json`，而本项目没有随仓库发布的配置文件（`data/` 是运行时目录，被 `.gitignore` 忽略，CI 检出后不存在）。同一份默认配置的解析已由 `an_absent_upstream_section_falls_back_to_the_previous_constants` 覆盖；"首次启动写出的配置仍能解析"移到 `crates/fqapi-server/src/main.rs` 的 `the_seeded_config_parses`，直接解析 `prepare_data_dir` 写出的文件 | 无（守卫从"读一个不存在的文件"改为"解析真正写出的文件"） |
 | 增量 | `src/lib.rs` | 加 `mod network;`（上游写在 `pub mod json;` 之后，同一位置） | 无（模块私有，同上游） |
 | 增量 | `src/network.rs` | `Policy::configure_blocking` 加 `#[allow(dead_code)]` 与一行注释 | 无（唯一调用方 `desktop_fetch` 未搬，服务端永远不走 blocking 客户端） |
-| 增量 | `Cargo.toml` | `flate2` 仍用默认的 miniz_oxide 后端；上游 `9cf54b2a` 已改为 `default-features = false, features = ["zlib"]`。**待决**：换 zlib 需要 C 工具链（Windows MSVC / Docker gcc） | 无（gzip 解码行为等价） |
+| 增量 | `Cargo.toml` | `flate2` 已与上游对齐（`9cf54b2a`：`default-features = false, features = ["zlib"]`，C zlib 后端）。`tower-http` 的特性合并仍会把 `miniz_oxide` 编进依赖图，但 flate2 的 `ffi/mod.rs` 里 `any_c_zlib` 优先于 `miniz_oxide`，运行时不用它 | **有**：gzip 输出字节由 miniz_oxide 换成 zlib；`sign/v5.rs` 对压缩后的字节签名，签名输入随之与上游一致 |
 
 ### 3.4 与上游一致的源文件（逐字节一致）
 
@@ -779,9 +780,57 @@ test result: FAILED. 159 passed; 1 failed
 还原后恢复通过。这属于"不改就检查不通过"，不是放宽检查。
 
 **本轮未做**：第 11 批（`8006e89d` 设备身份展开重写）暂缓，理由见 §1.7；
-`flate2` 是否换 zlib 后端待决，见 §3.3；真实上游抽查未做（本轮新增的是匿名播放门，
-需可播的短剧出口，`/api/v1/videos/{id}?mode=stream` 的上游空门风险已登记在
-`PORTING-ANALYSIS.md` §9.2）。
+真实上游抽查未做（本轮新增的是匿名播放门，需可播的短剧出口，
+`/api/v1/videos/{id}?mode=stream` 的上游空门风险已登记在 `PORTING-ANALYSIS.md` §9.2）。
+
+### 4.14 CI 首跑失败与 zlib 后端切换（2026-12-05）
+
+第 9/10 批推送后 CI 在 `fmt + clippy` 失败（run 47511890067），报：
+
+```
+error: this `if` guard returns a bool literal and is followed by another
+  --> crates/fqapi-core/src/server.rs:84:5
+   = help: ... index.html#needless_bool
+```
+
+**根因是工具链与目标平台的组合，不是代码逻辑错。** 该 job 跑在 `ubuntu-latest`；
+`is_port_in_use` 上游写成 `if AddrInUse { return true; } #[cfg(windows)] if … { return true; } false`，
+在 Linux 上 `#[cfg(windows)]` 臂被裁掉，函数退化成 `if cond { return true; } false`，
+正好命中 clippy 1.100 新增的 `needless_bool`。本机是 Windows + rustc 1.99.1，两个条件都不满足，
+所以本地一直是通过的。
+
+最小复现（临时 crate，linux 目标）确认：旧写法 `error[needless_bool]`，新写法两平台均 exit 0。
+修法是把 `is_port_in_use` 拆成两个平台各自的**单表达式**函数，见 §3.3。
+
+**工具链已对齐 CI**：本机 `rustup update stable` 从 1.99.1 升到 **1.100.1**（2026-11-25），
+与 `dtolnay/rust-toolchain@stable` 当前解析到的版本一致。此后本地门禁按 CI 的命令跑：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+**同时把 `flate2` 换成 zlib 后端**（上游 `9cf54b2a`）。理由不是性能：`sign/v5.rs` 明确对
+"将要发送的 gzip 字节"做哈希，`video.rs` 有 3 处 `GzEncoder` 压缩播放请求体后再签名，
+所以 deflate 实现本身是签名输入的一部分。此前本项目用 miniz_oxide、上游用 C zlib，
+两者的字节流都合法但并不相同。
+
+换后复核：`ffi/mod.rs` 的 `any_c_zlib` 优先于 `miniz_oxide`，实际链接的是 `libz-sys`；
+`target/debug/fqapi-server.exe` 体积由 17,881,088 变为 17,674,240，确认重新链接。
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 工具链 | `rustc --version` | 1.100.1（与 CI 一致） |
+| 格式 | `cargo fmt --all -- --check` | 通过 |
+| 严格 lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 通过，零警告 |
+| 全量测试 | `cargo test --workspace` | **393 passed / 0 failed / 2 ignored**（与换后端前一致） |
+| 接口文档契约 | `python scripts/check_api_doc.py` | OK：67 路径 / 54 段 / 53 api |
+| 端到端 | `python clients/python/e2e.py --binary target/debug/fqapi-server.exe` | 7 项全过，67 条文档路径全部非 404 |
+| 客户端单测 | `python -m unittest test_client` | 8 passed |
+
+没有测试断言 gzip 字节（`crypto_vectors.rs` 里没有 gzip/flate 相关向量），所以换后端不改变
+任何测试结果；这也意味着"签名输入与上游一致"这件事目前只有代码层面的论证，没有测试钉住。
+若将来出现签名被上游拒绝的情况，这是第一个要回看的点。
 
 ---
 
