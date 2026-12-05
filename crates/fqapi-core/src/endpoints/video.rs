@@ -4073,6 +4073,34 @@ fn sample_entry_format(data: &[u8], entry: &Mp4Box) -> Option<[u8; 4]> {
 /// place (encv -> its `sinf/frma` codec, enca -> mp4a, `sinf` blanked into a
 /// `free` box) as offset patches instead, so the file on disk keeps its
 /// original bytes.
+/// Blanks `b` into a `free` box of the same size: header rewritten, payload
+/// zeroed. Keeping the size means every `stco` / `co64` chunk offset stays
+/// valid, so nothing else in the file has to move.
+///
+/// A 64-bit box (`header == 16`) is left alone: rewriting its size as a 32-bit
+/// value would corrupt the header, and none of the boxes this is used for are
+/// ever that large.
+fn blank_box(data: &[u8], b: &Mp4Box, base_off: u64, out: &mut Vec<CencPatch>) {
+    if b.header != 8 || b.size > u32::MAX as usize || b.size < b.header {
+        return;
+    }
+    let mut header = Vec::with_capacity(8);
+    header.extend_from_slice(&(b.size as u32).to_be_bytes());
+    header.extend_from_slice(b"free");
+    out.push(CencPatch {
+        off: base_off + b.off as u64,
+        bytes: header,
+    });
+    let start = b.off + b.header;
+    let end = (b.off + b.size).min(data.len());
+    if start < end {
+        out.push(CencPatch {
+            off: base_off + start as u64,
+            bytes: vec![0u8; end - start],
+        });
+    }
+}
+
 fn collect_sample_entry_patches(
     data: &[u8],
     boxes: &HashMap<[u8; 4], Vec<Mp4Box>>,
@@ -4113,6 +4141,19 @@ fn collect_sample_entry_patches(
                     }
                     break;
                 }
+            }
+        }
+    }
+
+    // `senc` / `saiz` / `saio` describe the *ciphertext*: per-sample IVs and the
+    // offsets of that aux info. The sample entry no longer claims to be
+    // encrypted once `sinf` is blanked, but a strict parser (mediainfo and
+    // friends) that finds `senc` can still report the file as encrypted. Same
+    // treatment: `free` of the same size, payload zeroed.
+    for typ in [b"senc", b"saiz", b"saio"] {
+        if let Some(list) = boxes.get(typ) {
+            for b in list {
+                blank_box(data, b, base_off, out);
             }
         }
     }
@@ -4418,6 +4459,8 @@ pub fn register(s: &mut Server) {
 
 #[cfg(test)]
 mod cache_sweep;
+#[cfg(test)]
+mod cenc_sample_entry;
 #[cfg(test)]
 mod cenc_sample_fixture;
 #[cfg(test)]

@@ -62,6 +62,19 @@
 - **`NOTICE` 的上游基线**由 `2c53f236`（1450 提交）更正为 `11f463a9`（1675 提交）。
 - **`README` 的测试数**由 376 更正为 393 passed（2 ignored）。
 
+### Fixed
+
+- **解密输出里残留的密文描述盒**（issue #1 的第二条）：`sinf` 被 blank 成 `free` 之后，
+  `senc` / `saiz` / `saio` 仍原样留在文件里，而它们描述的是**密文**的 IV 与辅助信息偏移。
+  严格解析器（mediainfo 等）会据此判定文件仍加密。现在三者同样 blank 成同尺寸的 `free`：
+  尺寸不变，`stco`/`co64` 偏移全部有效，索引在打补丁前从磁盘密文构建，因此不受影响。
+  64 位盒子（`header == 16`）跳过而不是写坏。
+- **`enca` 一律标成 `mp4a` 的问题**（issue #1 的第一条）：这条在第 10 批（`9d43be4`）随上游
+  同步时已修好 —— `sample_entry_format` 读 `sinf/frma`（标准做法，`frma` 保存原始格式码），
+  硬编码值只是 `frma` 缺失时的兜底。issue 提于 2026-11-24，当时确实还是硬编码。
+  现在由 `src/endpoints/video/cenc_sample_entry.rs` 的 7 个用例钉住（Opus / mp4a / avc1 /
+  缺 `sinf` 走兜底 / 非可打印 `frma` 拒绝 / 三个辅助盒被 blank / 64 位盒跳过）。
+
 ### Removed
 
 - **`HOST_FQNOVELB`**：与 `HOST_FQNOVEL` 完全同值（都是 `api5-normal-sinfonlineb`），
@@ -126,7 +139,7 @@
 上游刚在"发二进制不给源码"上出了问题，本项目不能重复。每次发布前逐项确认：
 
 - [ ] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`
-- [ ] `cargo test --workspace --locked`（当前基线 **425 passed / 2 ignored**）
+- [ ] `cargo test --workspace --locked`（当前基线 **432 passed / 2 ignored**）
 - [ ] `python scripts/check_api_doc.py`（67 路径 / 54 段 / 53 注册 api）
 - [ ] `python scripts/check_upstream_blobs.py`（与 `11f463a9` 的逐字节一致性）
 - [ ] `python clients/python/e2e.py --binary target/debug/fqapi-server.exe`

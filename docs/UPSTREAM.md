@@ -312,6 +312,7 @@ Phase 0 的目标是"骨架，不改行为"。因此偏离只有"删掉不存在
 | 2 | `src/device/mod.rs` | 新增 `pub async fn persist()`（3 行）：显式触发一次 `save`，用于密钥刚就绪时立刻把明文池迁移成加密 | 无（只是把 `save` 暴露出来） |
 | 6 | `src/device/mod.rs` | 新增 `pub async fn devices()`（5 行）：返回池内设备的副本，供管理页展示 | 无（只读拷贝，`secret_key` 由调用方脱敏） |
 | 增量 | `src/endpoints/video.rs` | `apply_cenc_index` 由 `pub(crate)` 改为 `pub` | 无（同一实现；上游只在同 crate 的 `server.rs` 里调用，本项目的 `fqapi-server` 需要跨 crate 流式解密） |
+| 增量 | `src/endpoints/video.rs` | 解密输出把 `senc` / `saiz` / `saio` 一并 blank 成同尺寸的 `free`（新增 `blank_box`）。上游只 blank 了 `sinf`，但这三个盒子描述的仍是密文，严格解析器（mediainfo 等）会据此误判文件仍加密 | 无（尺寸不变，`stco`/`co64` 偏移全部有效；索引在打补丁前从磁盘上的密文构建，不受影响） |
 | 增量 | `src/server.rs` | `handler()` 里的 `use crate::api::{race_dispatch, RaceOutcome}` 改为 `use crate::runtime::…` | 无（§3.2 重命名的连带影响：上游 `5b536cf` 新增的引用要跟着改路径） |
 | 增量 | `src/server.rs` | `is_port_in_use` 拆成 `#[cfg(windows)]` / `#[cfg(not(windows))]` 两个单表达式函数。上游写成一个 `if` 链 + 结尾 `false`；在 Linux 上 `#[cfg(windows)]` 臂被裁掉后它退化成 `if cond { return true; } false`，被 clippy 1.100 的 `needless_bool` 判为错误（CI 的 clippy 跑在 ubuntu） | 无（两平台行为等价） |
 | 0 | `src/core_log.rs` | 删 `android_logger` 分支：`LOGCAT_TAG` 常量、`CoreLogger.android` 字段、`new()` 中的初始化、`log()` 中的镜像、`flush()` 中的转发；文档注释同步 | **有**：不再镜像到 logcat（服务端没有 logcat） |
@@ -345,8 +346,8 @@ done
 （合计 97 个），其余分成两类。上游 `rust/src` 共 87 个 `.rs` 文件。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
-`11f463a9` 的 97 个一致文件，并登记 10 个偏离、5 个不搬、3 个本地独有
-（`src/runtime/mod.rs`、`tests/gzip_signature_input.rs`、`src/endpoints/video/cache_sweep.rs`）；
+`11f463a9` 的 97 个一致文件，并登记 10 个偏离、5 个不搬、4 个本地独有
+（`src/runtime/mod.rs`、`tests/gzip_signature_input.rs`、`src/endpoints/video/{cache_sweep,cenc_sample_entry}.rs`）；
 `scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
 在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
 应一致的文件被改动或消失、不搬清单里的文件出现、登记的偏离消失、以及
