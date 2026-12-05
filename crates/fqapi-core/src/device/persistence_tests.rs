@@ -25,18 +25,21 @@ fn temp_dir(tag: &str) -> PathBuf {
 
 fn pool_json(n: usize) -> String {
     let android = (0..n)
-        .map(|i| Device {
-            device_id: format!("{i:016}"),
-            install_id: format!("{}", 9_000_000_000_000_000_000u64 + i as u64),
-            secret_key: format!("{i:032x}"),
-            platform: "android".to_string(),
-            status: "active".to_string(),
-            created_time: "2026-01-01 00:00:00".to_string(),
-            last_used: format!("2026-01-01 00:00:0{i}"),
-            use_count: i as i64,
-            cdid: format!("cdid-{i}"),
-            openudid: format!("{i:016}"),
-            registered_version_code: String::new(),
+        .map(|i| {
+            let device_id = format!("{i:016}");
+            Device {
+                device_id: device_id.clone(),
+                install_id: format!("{}", 9_000_000_000_000_000_000u64 + i as u64),
+                secret_key: format!("{i:032x}"),
+                platform: "android".to_string(),
+                status: "active".to_string(),
+                created_time: "2026-01-01 00:00:00".to_string(),
+                last_used: format!("2026-01-01 00:00:0{i}"),
+                use_count: i as i64,
+                cdid: format!("cdid-{i}"),
+                openudid: device_id,
+                registered_version_code: String::new(),
+            }
         })
         .collect();
     serde_json::to_string(&PoolFile {

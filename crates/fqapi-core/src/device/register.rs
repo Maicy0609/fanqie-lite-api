@@ -300,6 +300,7 @@ impl Registrar {
             }
         };
 
+        let openudid = di.openudid;
         let now = crate::timeutil::now_string();
         Ok(Device {
             device_id,
@@ -311,7 +312,7 @@ impl Registrar {
             last_used: now,
             use_count: 0,
             cdid: di.cdid,
-            openudid: di.openudid,
+            openudid,
             // The version this device was registered with. A later identity
             // change retires the device instead of handing it out.
             registered_version_code: di.version_code.clone(),

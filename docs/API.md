@@ -138,7 +138,7 @@
 
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
-| GET | `/api/v1/comments/{comment_id}/replies` | `group_id` `book_id` | `count` | 回复列表。`group_id` / `book_id` 用于定位评论容器 |
+| GET | `/api/v1/comments/{comment_id}/replies` | `group_id` `book_id` | `count` `comment_source` `comment_type` `group_type` `server_channel` `item_id` `item_version` `para_index` | 回复列表。`group_id` / `book_id` 用于定位评论容器；上游按 `comment_source` / `comment_type` / `group_type`（可选 `server_channel`）四元组切分评论命名空间，默认 501 / 2 / 1，四元组错一个不报错但 `reply_list` 为空；`count` 默认 20，范围 1–50 |
 | POST | `/api/v1/comments/{comment_id}/digg` | — | `series_id` | 点赞（写，需令牌） |
 | POST | `/api/v1/comments/{comment_id}/reply` | `text` `series_id` `reply_to_comment_id` | `reply_to_reply_id` `reply_to_user_id` | 回复（写，需令牌） |
 | GET | `/api/v1/comments/short-url` | `target` | — | 分享短链解析 |

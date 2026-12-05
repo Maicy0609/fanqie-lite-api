@@ -149,11 +149,9 @@ pub struct Device {
     pub use_count: i64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub cdid: String,
-    /// Per-installation OpenUDID, generated at registration. It is a device
-    /// scoped identifier, so it must come from this device's own registration
-    /// rather than a value baked into the source. `serde(default)` keeps pools
-    /// written before this field existed loadable; `device_id` stands in until
-    /// the device is registered again.
+    /// OpenUDID generated when this pool entry registered.
+    /// Older pool files may omit it. Generic request expansion uses this
+    /// entry's `device_id` when it is empty, without changing the stored value.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub openudid: String,
     /// The upstream `version_code` this device was registered with.
