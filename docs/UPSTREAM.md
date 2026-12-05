@@ -48,7 +48,7 @@ fqapp/rust/Cargo.toml    →  crates/fqapi-core/Cargo.toml  (已裁剪，见 §3
 | 2026-11-21 | `6bfd81d..2c53f236`（28 个非 merge 提交） | L0/L1/L2（第 6/7 批）：`77d615e` 与 `0bb7497` 补齐、短篇 `ugc-stories`、`MultiGzDecoder`、正文解密错误上抛、设备身份外置（`config.upstream`）+ `registered_version_code` 版本退役、账号传输改走 `account_transport()`，见 §1.4 | — |
 | 2026-11-21 | 同上 | L3（第 8 批）：短剧 V5 播放链全部落地——`sign/v5*`、`upstream/playback_{routes,trace}.rs`、`network.rs` 代理策略、`video.rs` 双门回退与身份轮换、`base.rs` 的 `v5_playback*` 包装，见 §1.5 | `desktop_media.rs` / `desktop_fetch.rs` / `frb_generated.rs` / `network_proxy_tests.rs`（桌面与 FFI，服务端不适用） |
 | 2026-12-05 | `2d0d6495..11f463a9`（25 个非 merge 提交） | L0/L1（第 9 批）：段评回复命名空间四元组、端口占用顺延、目录 query 插入顺序、设备注册小改，见 §1.7 | — |
-| 2026-12-05 | 同上 | L2/L3（第 10 批）：匿名 V5 播放签名、`upstream/playback_identity.rs`、门健康度与打点增强、`device/crypto.rs`，见 §1.7 | 第 11 批（设备身份展开重写 `8006e89d`）**暂缓**，理由见 §1.7；`flate2` 已换 zlib 后端，见 §3.3 / §4.14 |
+| 2026-12-05 | 同上 | L2/L3（第 10 批）：匿名 V5 播放签名、`upstream/playback_identity.rs`、门健康度与打点增强、`device/crypto.rs`，见 §1.7 | 第 11 批（`8006e89d` 设备身份重写等 3 个提交）没有单独成批，但代码已随整文件搬运进入，仅 `network_proxy_tests.rs` 未搬，见 §1.7；`flate2` 已换 zlib 后端，见 §3.3 / §4.14 |
 
 **口径**：范围按拓扑算（`git log <基线>..origin/master -- rust/`），不按提交时间。
 `07cfb22` 之后有 17 个提交的 author date 早于 2026-10-31 11:41，但它们是 10-31 20:57
@@ -207,13 +207,29 @@ fqapp/rust/Cargo.toml    →  crates/fqapi-core/Cargo.toml  (已裁剪，见 §3
 | `endpoints/video.rs`（合并） | 取上游整文件后重打 `apply_cenc_index` 为 `pub` |
 | `tests/{common/mod,playback_recovery,video_codec_gate}.rs` | 匿名门的 mock 上游夹具与契约用例 |
 
-**第 11 批暂缓（`8006e89d` 设备身份展开重写 + `f1554a2d` + `e167bcae`）。**
-维护者在 PR #537 正文自述：「保留…wudilsr 的两处贡献、macos-port 的轮换逻辑…**不联系贡献者**。
-本实现不构成 clean-room 或法律许可结论。」它重写的正是含其他贡献者代码的设备身份模块，
-且自称 behavior parity（无功能收益）。把一段出处自认不明的重写代码引入本项目的 GPL-3.0
-仓库，会与本项目"保留署名与出处"的要求自相矛盾。三个提交互相配套（`f1554a2d` 的新断言
-需要 `8006e89d` 的新实现），拆开搬会让测试变红，因此整组暂缓。前提是维护者补齐署名或
-提供 clean-room 说明。
+**第 11 批（`8006e89d` + `f1554a2d` + `e167bcae`）：没有单独成批，但代码已随整文件搬运进入。**
+
+这三个提交改的是 `device/{mod,register,persistence_tests}.rs`、`endpoints/{book,search}.rs`、
+`upstream/client.rs` 与 `network_proxy_tests.rs`。第 9/10 批按 §4 的规则"整文件取上游当前版本"
+（即 `11f463a9` 的最终版），因此上述文件除 `network_proxy_tests.rs` 外**全部已经是上游最终内容**：
+
+| 文件 | 本地状态（vs `11f463a9`） |
+|---|---|
+| `src/device/persistence_tests.rs`、`register.rs` | 逐字节一致 |
+| `src/endpoints/book.rs`、`search.rs`、`src/upstream/client.rs` | 逐字节一致 |
+| `src/device/mod.rs` | 有差异，但只是本项目登记的 `devices()` / `persist()` |
+| `src/network_proxy_tests.rs` | 未搬（§3.4-B 的 L4 清单，桌面代理测试） |
+
+也就是说 `8006e89d` 的设备身份展开重写、`f1554a2d` 的展开顺序断言，都已经在本项目树里；
+唯一没进来的是 `e167bcae`（只改 `network_proxy_tests.rs`，本就不搬）。
+
+**这段代码的出处问题仍然成立，记录在此备查。** 维护者在 PR #537 正文自述：
+「保留…wudilsr 的两处贡献、macos-port 的轮换逻辑…**不联系贡献者**。本实现不构成
+clean-room 或法律许可结论。」本项目同为 GPL-3.0，接收这段代码在许可上不额外增加义务
+（它仍是同一许可下的代码），但**署名链是不完整的**：重写后的代码里已看不出 wudilsr 与
+macos-port 的具体贡献。本项目在 §1.6 与 `NOTICE` 中保留 GPL-3.0 与第三方出处声明，
+对这一段只能记录"上游自述未联系贡献者"，无法补全个体署名。若上游补齐署名或提供
+clean-room 说明，本节应同步更新。
 
 **归属待定的一处。** `5f9b7d1a`（*fix(playback): retry once on another device when every
 tier is undecodable*）的 git author 是占位身份 `macos-port <macos-port@local>`，
@@ -779,9 +795,10 @@ test result: FAILED. 159 passed; 1 failed
 检查器仍准确报出 2 条（"read by no module" 与 "not read by video.rs/book.rs/comments.rs"），
 还原后恢复通过。这属于"不改就检查不通过"，不是放宽检查。
 
-**本轮未做**：第 11 批（`8006e89d` 设备身份展开重写）暂缓，理由见 §1.7；
-真实上游抽查未做（本轮新增的是匿名播放门，需可播的短剧出口，
+**本轮未做**：真实上游抽查未做（本轮新增的是匿名播放门，需可播的短剧出口，
 `/api/v1/videos/{id}?mode=stream` 的上游空门风险已登记在 `PORTING-ANALYSIS.md` §9.2）。
+第 11 批的三个提交没有单独成批，代码已随整文件搬运进入，仅 `network_proxy_tests.rs` 未搬，
+出处问题见 §1.7。
 
 ### 4.14 CI 首跑失败与 zlib 后端切换（2026-12-05）
 
