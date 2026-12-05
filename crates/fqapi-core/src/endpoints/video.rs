@@ -3192,9 +3192,12 @@ async fn download_and_save(
                 data.len()
             ));
         }
-        tokio::fs::write(&part_path, &data)
-            .await
-            .map_err(|e| e.to_string())?;
+        if let Err(err) = tokio::fs::write(&part_path, &data).await {
+            // A partial `.part` would never be deleted by the LRU prune, so a
+            // failed write — a full disk above all — must not leave one behind.
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(err.to_string());
+        }
     }
 
     // The bytes on disk stay exactly as downloaded — encrypted when the
@@ -3696,6 +3699,73 @@ pub(crate) fn migrate_plaintext_video_cache(src_dir: &Path) {
     } else {
         let _ = std::fs::write(&pending_path, failed.join("\n"));
     }
+}
+
+// ---------------------------------------------------------------------------
+// Stale in-flight leftovers
+// ---------------------------------------------------------------------------
+
+/// How old a `.part` / `.tmp` must be before startup treats it as an orphan.
+///
+/// The LRU prune deliberately never counts or deletes in-flight files (a
+/// concurrent download owns them), so a crashed or disk-full download leaves
+/// its `.part` behind forever - nothing else ever removes it. Two hours is far
+/// beyond any legitimate download of one episode while still clearing the
+/// leftovers promptly after a restart.
+const STALE_PART_AGE: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// Removes `.part` / `.tmp` leftovers that no download can still be writing.
+///
+/// Runs at startup, before the listener accepts anything: this process has no
+/// download in flight yet, and the deployment is single-instance by design, so
+/// anything older than [`STALE_PART_AGE`] belongs to a process that is gone.
+/// A future mtime (clock skew) is left alone rather than guessed at.
+///
+/// Returns how many files it removed. Never fails init: an unreadable
+/// directory or an undeletable file is logged and skipped.
+pub(crate) fn sweep_stale_cache_parts(src_dir: &Path) -> usize {
+    let entries = match std::fs::read_dir(src_dir) {
+        Ok(entries) => entries,
+        Err(err) => {
+            log::warn!("cache sweep: cannot scan {}: {err}", src_dir.display());
+            return 0;
+        }
+    };
+    let now = std::time::SystemTime::now();
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".part") && !name.ends_with(".tmp") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let Some(age) = meta
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+        else {
+            // A timestamp in the future means the clock moved, not that the
+            // file is ancient. Leave it for the next sweep.
+            continue;
+        };
+        if age < STALE_PART_AGE {
+            continue;
+        }
+        match std::fs::remove_file(entry.path()) {
+            Ok(()) => removed += 1,
+            Err(err) => log::warn!(
+                "cache sweep: cannot remove stale {}: {err}",
+                entry.path().display()
+            ),
+        }
+    }
+    if removed > 0 {
+        log::info!("cache sweep: removed {removed} stale in-flight cache file(s)");
+    }
+    removed
 }
 
 // ---------------------------------------------------------------------------
@@ -4346,6 +4416,8 @@ pub fn register(s: &mut Server) {
     s.add_route("pseries", handle_pseries);
 }
 
+#[cfg(test)]
+mod cache_sweep;
 #[cfg(test)]
 mod cenc_sample_fixture;
 #[cfg(test)]

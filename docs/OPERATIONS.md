@@ -124,3 +124,34 @@ tar xzf fqapi-backup-2026-12-05.tar.gz -C "$DATA_DIR"
 
 尚未提供 `/metrics` 端点。在此之前，指标只能从 §8 的信号里人工读：
 池数量看 `/readyz`，错误分类看 `rust.log`，趋势看 `live_probe.py` 的对比报告。
+
+## 10. 媒体缓存（`<data-dir>/src/`）
+
+缓存里一份视频是两半：`<name>.mp4`（下载时的原始字节，CENC 时即密文）加
+`<name>.mp4.key`（sidecar key，十六进制）。两者缺一不可。
+
+**现状与自愈路径：**
+
+| 情况 | 行为 |
+|---|---|
+| 有 `.mp4` 没有 `.key` | 服务路径返回 **503** 并提示 `re-resolve the source`，绝不发密文。客户端重新解析会重写 sidecar。文件本身由 LRU 老化淘汰 |
+| 池文件被手工删掉一半 | 同上：能解析的仍可服务，缺 key 的 503 |
+| 孤儿 `.key`（视频已不在） | LRU prune 会删（"它的视频没了就永远不会再被服务"） |
+| 孤儿 `.part` / `.tmp` | **启动时清扫**（新增）：超过 2 小时的视为孤儿并删除。prune 刻意不碰在途文件，所以这是唯一的清理点 |
+| 写入失败（磁盘满等） | 下载直接失败并清掉 `.part`（新增）；启动清扫兜底 |
+| 缓存目录被整体删掉 | 启动会 `create_dir_all` 重建；内容重新下载 |
+| 明文 MP4 残留（旧格式） | 启动时 `migrate_plaintext_video_cache` 只删"可证明是明文 MP4"的文件，删不掉的记进 `.cachefmt-v2-pending` 下次重试；永不阻塞启动 |
+
+**LRU 上限 512 MiB**（视频与漫画图片共用 `src_dir` 预算）。
+
+**手工清理**（服务停止时最安全）：
+
+```bash
+# 删除全部缓存：下次请求会重新下载
+rm -rf "$DATA_DIR/src"
+# 只清在途残留
+find "$DATA_DIR/src" -maxdepth 1 \( -name '*.part' -o -name '*.tmp' \) -mmin +120 -delete
+```
+
+不要手工改写 `.mp4` 或 `.key` 的内容：`cache_cenc_state` 靠解析 moov 判断加密状态，
+改坏的文件会被当成"无法判断"，既不服务也不被迁移逻辑删除，只能等 LRU 淘汰。

@@ -342,8 +342,8 @@ done
 （合计 100 个），其余分成两类。上游 `rust/src` 共 87 个 `.rs` 文件。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
-`11f463a9` 的 100 个一致文件，并登记 7 个偏离、5 个不搬、2 个本地独有
-（`src/runtime/mod.rs` 与 `tests/gzip_signature_input.rs`）；
+`11f463a9` 的 100 个一致文件，并登记 7 个偏离、5 个不搬、3 个本地独有
+（`src/runtime/mod.rs`、`tests/gzip_signature_input.rs`、`src/endpoints/video/cache_sweep.rs`）；
 `scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
 在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
 应一致的文件被改动或消失、不搬清单里的文件出现、登记的偏离消失、以及

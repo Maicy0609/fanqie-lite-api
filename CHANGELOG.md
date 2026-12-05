@@ -11,6 +11,11 @@
 
 ### Added
 
+- **媒体缓存的孤儿在途文件清扫**（`sweep_stale_cache_parts`）：LRU prune 刻意不碰在途文件
+  （并发的下载拥有它们），所以崩溃或磁盘满留下的 `.part` / `.tmp` 此前永远不会被清理。
+  现在启动时清扫超过 2 小时的残留；未来时间戳（时钟跳变）不动，删除失败只记日志，
+  永不阻塞启动。7 个用例覆盖年龄判定、`.tmp`、不动已完成条目与 sidecar、未来时间戳、
+  目录不存在、空目录与幂等。
 - **gzip 黄金字节测试**（`crates/fqapi-core/tests/gzip_signature_input.rs`）：`sign/v5.rs` 对
   "将要发送的 gzip 字节"做哈希，`video.rs` 有 3 处压缩播放请求体后签名，因此 deflate 实现
   本身就是签名输入的一部分。测试按生产的 body 形状与压缩调用钉住 gzip 长度与 SHA256，
@@ -35,6 +40,8 @@
 
 ### Fixed
 
+- **回退下载路径在写入失败时留下 `.part`**：`tokio::fs::write` 出错（磁盘满最常见）时
+  此前直接返回错误，不清理半成品；流式分支会清。已补上清理。
 - **Linux 上 CI 的 `clippy::needless_bool`**：`is_port_in_use` 上游写成一个 `if` 链加结尾
   `false`，在 Linux 上 `#[cfg(windows)]` 臂被裁掉后退化成 `if cond { return true; } false`，
   命中 clippy 1.100 的新 lint。改为两个平台各自的单表达式函数，行为等价。
@@ -77,7 +84,7 @@
 上游刚在"发二进制不给源码"上出了问题，本项目不能重复。每次发布前逐项确认：
 
 - [ ] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`
-- [ ] `cargo test --workspace --locked`（当前基线 **397 passed / 2 ignored**）
+- [ ] `cargo test --workspace --locked`（当前基线 **404 passed / 2 ignored**）
 - [ ] `python scripts/check_api_doc.py`（67 路径 / 54 段 / 53 注册 api）
 - [ ] `python scripts/check_upstream_blobs.py`（与 `11f463a9` 的逐字节一致性）
 - [ ] `python clients/python/e2e.py --binary target/debug/fqapi-server.exe`

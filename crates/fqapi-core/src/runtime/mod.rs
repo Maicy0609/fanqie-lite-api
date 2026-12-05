@@ -189,6 +189,11 @@ pub async fn init_core(
     // old in-place decrypt (see endpoints::video). Best-effort and quick —
     // it must never block or fail startup.
     crate::endpoints::video::migrate_plaintext_video_cache(&src_dir);
+    // The LRU prune never deletes in-flight files, so a crashed or disk-full
+    // download would otherwise leave its `.part` behind forever. Nothing is in
+    // flight at this point, so stale leftovers are orphans. Same contract:
+    // best-effort, never fails startup.
+    crate::endpoints::video::sweep_stale_cache_parts(&src_dir);
 
     let pool = match mock_origin.as_ref() {
         Some(origin) => DevicePool::with_mock_origin(&pool_path, origin.clone()).await?,
