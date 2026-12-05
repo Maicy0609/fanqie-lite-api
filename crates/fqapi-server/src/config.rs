@@ -24,12 +24,14 @@ Options:
   --upstream-origin <url>  Redirect every upstream call (offline testing)
   --pretty-json            Indent JSON responses (debugging; changes the bytes)
   --gzip-json              gzip JSON responses when the client accepts it
+  --no-account-routes      Refuse /api/v1/account/* with 403 (it forwards a
+                           user's upstream cookie; off by default only via this flag)
   -h, --help               Show this help
 
 Environment (used when the matching flag is absent):
   FQ_DATA_DIR  FQ_LISTEN  FQ_API_TOKENS  FQ_ANONYMOUS_READ
   FQ_MAX_CONCURRENCY  FQ_TIMEOUT_SECS  FQ_CORS_ORIGINS  FQ_UPSTREAM_ORIGIN
-  FQ_PRETTY_JSON  FQ_GZIP_JSON
+  FQ_PRETTY_JSON  FQ_GZIP_JSON  FQ_ACCOUNT_ROUTES
 ";
 
 #[derive(Debug, Clone)]
