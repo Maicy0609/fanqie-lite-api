@@ -79,8 +79,10 @@
       （注意：本机 `find_binary` 优先取 `target/release/`，必须显式传 `--binary`）
 - [ ] `python scripts/check_upstream_core.py`（上游核心有没有换过二进制；手动、需网络）
 - [ ] 镜像能构建：`docker build -t fqapi-lite-api:local .`（基础镜像已钉 `rust:1.100.1-slim-bookworm`）
-- [ ] **随发布物提供源码**：Docker 镜像已 `COPY LICENSE NOTICE`（GPL-3.0 §6）；
-      二进制发布必须在同一页附对应源码包
+- [ ] **随发布物提供源码**（GPL-3.0 §6）：Docker 镜像已 `COPY LICENSE NOTICE`；二进制发布必须在同一页附对应源码包：
+      `git archive --format=tar.gz --prefix=fanqie-lite-api-<版本>/ -o fanqie-lite-api-<版本>-src.tar.gz <tag>`，
+      并记录其 SHA256。维护基线 tag：`maintenance-baseline-2026-12-05`（最后一份上游源码同步完成点）。
+      归档由 `.gitattributes` 钉成 LF，解压后应与仓库逐字节一致。
 - [ ] `NOTICE` 的上游基线与 `docs/UPSTREAM.md` §1 一致
 - [ ] 工具链三处一致：`rust-toolchain.toml`、Dockerfile 的 `FROM`、CI 的 `toolchain:` 输入
 - [ ] 本文件已补上本次发布的条目

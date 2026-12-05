@@ -32,8 +32,13 @@ BASELINE = ROOT / "scripts" / "upstream-baseline.json"
 
 
 def hash_object(path: Path) -> str:
+    # `--no-filters` is deliberate: without it `git hash-object` runs the clean
+    # filter from .gitattributes, so a working tree that came out CRLF would
+    # hash to the same id as the pinned LF blob and the drift would slip
+    # through. Every path in scope is pinned to LF, so raw bytes are the
+    # contract.
     proc = subprocess.run(
-        ["git", "hash-object", str(path)],
+        ["git", "hash-object", "--no-filters", str(path)],
         capture_output=True,
         text=True,
         encoding="utf-8",
