@@ -12,8 +12,8 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | https://github.com/ch6vip/fqapp |
-| 分支 / commit | `origin/master` @ `2c53f236`（2026-11-21） |
-| 提交总数 | 1450 |
+| 分支 / commit | `11f463a9`（2026-12-05 同步）—— **上游最后一个含 `rust/` 的提交** |
+| 提交总数 | 1675 |
 | 上游路径 | `rust/` |
 | 许可证 | GPL-3.0（`LICENSE` 已原样保留） |
 | 上游版权 | Copyright (C) 2026 ch6vip |
@@ -47,6 +47,8 @@ fqapp/rust/Cargo.toml    →  crates/fqapi-core/Cargo.toml  (已裁剪，见 §3
 | 2026-11-07 下午 | `5b536cf..4c7bc6d` | 测试拆分 4 个、漫画回退 2 个、书旗源 3 个提交，见 §1.3 | `77d615e`（loopback 转发 account POST body）、`0bb7497`（`reader_video` 端点）、`b1f66c5`/`beaf21b`/`143f719`（桌面播放器） |
 | 2026-11-21 | `6bfd81d..2c53f236`（28 个非 merge 提交） | L0/L1/L2（第 6/7 批）：`77d615e` 与 `0bb7497` 补齐、短篇 `ugc-stories`、`MultiGzDecoder`、正文解密错误上抛、设备身份外置（`config.upstream`）+ `registered_version_code` 版本退役、账号传输改走 `account_transport()`，见 §1.4 | — |
 | 2026-11-21 | 同上 | L3（第 8 批）：短剧 V5 播放链全部落地——`sign/v5*`、`upstream/playback_{routes,trace}.rs`、`network.rs` 代理策略、`video.rs` 双门回退与身份轮换、`base.rs` 的 `v5_playback*` 包装，见 §1.5 | `desktop_media.rs` / `desktop_fetch.rs` / `frb_generated.rs` / `network_proxy_tests.rs`（桌面与 FFI，服务端不适用） |
+| 2026-12-05 | `2d0d6495..11f463a9`（25 个非 merge 提交） | L0/L1（第 9 批）：段评回复命名空间四元组、端口占用顺延、目录 query 插入顺序、设备注册小改，见 §1.7 | — |
+| 2026-12-05 | 同上 | L2/L3（第 10 批）：匿名 V5 播放签名、`upstream/playback_identity.rs`、门健康度与打点增强、`device/crypto.rs`，见 §1.7 | 第 11 批（设备身份展开重写 `8006e89d`）**暂缓**，理由见 §1.7；`flate2` 换 zlib 后端待决，见 §3.3 |
 
 **口径**：范围按拓扑算（`git log <基线>..origin/master -- rust/`），不按提交时间。
 `07cfb22` 之后有 17 个提交的 author date 早于 2026-10-31 11:41，但它们是 10-31 20:57
@@ -168,6 +170,79 @@ fqapp/rust/Cargo.toml    →  crates/fqapi-core/Cargo.toml  (已裁剪，见 §3
 （`N3urda/hongguoTV` @ `18c37c2`，GPL-3.0-only；交叉核对 `beilunyang/openhongguo` PR 13）。
 本项目同为 GPL-3.0，兼容；分发二进制时这些声明随源码一并提供即可。
 
+第 10 批新增的 `upstream/playback_identity.rs` 同样带出处声明：
+移植自 `Amor5207/lvguo-tv` v2.0.8 @ `32fcdfdb`（GPL-3.0），
+文件头保留了原出处、常量与字段布局的逐字节说明。
+
+### 1.7 第五批（2026-12-05，第 9 / 10 批）
+
+**上游已删除 Rust 源码，这是最后一次源码同步。** 2026-12-02 12:33:27（+08:00）的
+`28ca3a05` 删除了整个 `rust/`（115 文件 / 40,040 行），改为在 `prebuilt/core/` 随仓分发
+六个平台的预编译库，文档写明"核心源码不公开"。因此本轮的目标 ref 不是 `origin/master`
+（已无任何 `.rs` 文件），而是**最后一个含 `rust/` 的提交 `11f463a9`**
+（`rust` tree = `f48210889`）。内容锚点仍是 `2d0d6495`（与旧基线 `2c53f236:rust` 同 tree
+`5529ddfee2b5`），增量为其后 25 个非 merge 提交。详见 §1.8。
+
+**第 9 批（L0/L1）** —— 整文件取上游当前版本，只有两处需要手工合并：
+
+| 文件 | 内容 |
+|---|---|
+| `endpoints/comments.rs` | 段评回复按 `(comment_source, comment_type, group_type[, server_channel])` 四元组透传命名空间（默认 501 / 2 / 1），新增 `item_id` / `item_version` / `para_index`，`count` 默认 20 且 `clamp(1, 50)`。四元组错一个不报错，但 `reply_list` 为空 |
+| `server.rs` | 端口被占时顺延到下一个端口（`is_port_in_use` + `bind_with_fallback`），新增 `occupied_ports_are_skipped_in_order` 单测 |
+| `endpoints/{book,search}.rs` | 常量拆行；目录请求改为显式保持签名 query 的插入顺序 |
+| `device/{register,persistence_tests}.rs` | 上游小改 |
+| `device/mod.rs`（合并） | 取上游版后重打 `devices()` 与 `persist()` |
+| `server.rs`（合并） | 取上游版后重打 `ListenMode::Disabled` 变体、`serve()` 拒绝分支，以及 `crate::api` → `crate::runtime` 的引用路径 |
+
+`fqapi-server` 自建 axum listener、不调用 core 的 `serve()`，端口顺延对本项目无行为影响。
+
+**第 10 批（L2/L3）** —— 内部耦合紧，一次搬完：
+
+| 文件 | 内容 |
+|---|---|
+| `sign/gorgon.rs`、`sign/v5.rs` | `generate_v5_gorgon` 与匿名 V5 播放签名（`sign_anonymous_playback_v5`），含 lvguo 参考向量单测 |
+| `upstream/playback_identity.rs`（新增） | 匿名播放设备注册与进程内缓存，与持久化 `DevicePool` 刻意分离；出处见 §1.6 |
+| `upstream/{client,http,mod,playback_routes,playback_trace}.rs` | `anonymous_playback` 与 `PlaybackIdentity` 接线；门健康度与打点增强 |
+| `device/crypto.rs` | `normalize_tt_encrypt_gzip_header` 等匿名注册所需的加解密辅助 |
+| `endpoints/video.rs`（合并） | 取上游整文件后重打 `apply_cenc_index` 为 `pub` |
+| `tests/{common/mod,playback_recovery,video_codec_gate}.rs` | 匿名门的 mock 上游夹具与契约用例 |
+
+**第 11 批暂缓（`8006e89d` 设备身份展开重写 + `f1554a2d` + `e167bcae`）。**
+维护者在 PR #537 正文自述：「保留…wudilsr 的两处贡献、macos-port 的轮换逻辑…**不联系贡献者**。
+本实现不构成 clean-room 或法律许可结论。」它重写的正是含其他贡献者代码的设备身份模块，
+且自称 behavior parity（无功能收益）。把一段出处自认不明的重写代码引入本项目的 GPL-3.0
+仓库，会与本项目"保留署名与出处"的要求自相矛盾。三个提交互相配套（`f1554a2d` 的新断言
+需要 `8006e89d` 的新实现），拆开搬会让测试变红，因此整组暂缓。前提是维护者补齐署名或
+提供 clean-room 说明。
+
+**归属待定的一处。** `5f9b7d1a`（*fix(playback): retry once on another device when every
+tier is undecodable*）的 git author 是占位身份 `macos-port <macos-port@local>`，
+committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #541 顶部标注
+「macos-port 的 `5f9b7d1a` 贡献归属仍未确定」，其后未见公开说明。该提交改的是
+`endpoints/video.rs` 与 `tests/video_codec_gate.rs`，第 10 批整文件取上游时一并带入。
+
+### 1.8 上游闭源与本项目的应对
+
+上游 `ch6vip/fqapp` 已改名为 `ch6vip/novel-sound`，核心源码迁入私仓
+`ch6vip/novel-core`（公开访问 404）。`efb26b06`（2026-12-02 16:23:21 +08:00）进一步删除
+`prebuilt/core/manifest.json`、`SHA256SUMS`、`prebuilt/core/README.md` 与
+`scripts/check_so_freshness.cjs`（230 行），公开 CI 不再做成品完整性校验。
+
+对本项目的影响与应对：
+
+- **本轮是最后一次源码同步。** `11f463a9` 之后上游只剩二进制；后续接口变化只能从
+  `lib/src/rust/` 的 FRB Dart 绑定反推，拿不到实现。
+- **上游的 Rust 测试也进了私仓**，公开 CI 只剩壳侧测试。本项目的 `tests/` 与 `testdata/`
+  从此没有上游可比对，只能自证。
+- **本地副本是唯一由我们控制的一份。** `/e/0/fqapp` 已停在 `11f463a9` 并取消上游跟踪
+  （避免 `git pull` 再次删掉 `rust/`）；另打 `pin/rust-last`、`pin/prebuilt-era`、
+  `pin/old-baseline-4c7bc6d`、`pin/old-baseline-5b536cf` 四个 tag 防止 `git gc` 与上游
+  再次重写历史。其中 `4c7bc6d` 在打 tag 前**没有任何 ref 引用**，属纯悬空对象。
+- **合规立场。** 本项目在闭源之前按 GPL-3.0 取得源码，义务独立于上游：继续公开全部源码、
+  保留 `NOTICE` 与本文的 GPL-3.0 第 5(a) 条声明。相关事实、条款对照与请求见仓库根目录的
+  `PROTEST-2026-12-05.md`。本项目不是该核心代码的版权人，不代任何贡献者或第三方作者
+  主张权利，该文件不构成法律意见。
+
 ## 2. 同步方式
 
 上游没有提供可用的 crate 依赖（`publish = false`），因此采用**源码复制 + 差异登记**，
@@ -229,23 +304,26 @@ Phase 0 的目标是"骨架，不改行为"。因此偏离只有"删掉不存在
 | 增量 | `src/config.rs` | 删掉 `the_shipped_config_json_still_parses`：上游读 APK 资产 `../assets/config/config.json`，而本项目没有随仓库发布的配置文件（`data/` 是运行时目录，被 `.gitignore` 忽略，CI 检出后不存在）。同一份默认配置的解析已由 `an_absent_upstream_section_falls_back_to_the_previous_constants` 覆盖；"首次启动写出的配置仍能解析"移到 `crates/fqapi-server/src/main.rs` 的 `the_seeded_config_parses`，直接解析 `prepare_data_dir` 写出的文件 | 无（守卫从"读一个不存在的文件"改为"解析真正写出的文件"） |
 | 增量 | `src/lib.rs` | 加 `mod network;`（上游写在 `pub mod json;` 之后，同一位置） | 无（模块私有，同上游） |
 | 增量 | `src/network.rs` | `Policy::configure_blocking` 加 `#[allow(dead_code)]` 与一行注释 | 无（唯一调用方 `desktop_fetch` 未搬，服务端永远不走 blocking 客户端） |
+| 增量 | `Cargo.toml` | `flate2` 仍用默认的 miniz_oxide 后端；上游 `9cf54b2a` 已改为 `default-features = false, features = ["zlib"]`。**待决**：换 zlib 需要 C 工具链（Windows MSVC / Docker gcc） | 无（gzip 解码行为等价） |
 
 ### 3.4 与上游一致的源文件（逐字节一致）
 
-比对基准是**已同步到的上游提交**（当前 `origin/master @ 2c53f236`，2026-11-21）。
-这个基准之后上游若继续演进，那些差异属于"未搬"，不是本项目的偏离。
+比对基准是**已同步到的上游提交**（当前 `11f463a9`，2026-12-05；这是上游最后一个含
+`rust/` 的提交，见 §1.7）。这个基准之后上游不再有 Rust 源码，那些差异属于"上游不再发布"，
+不是本项目的偏离。
 
 判定方法（blob 哈希，不受行尾符影响）：
 
 ```bash
 cd crates/fqapi-core
-for p in $(git -C /path/to/fqapp ls-tree -r --name-only origin/master rust/src rust/tests rust/testdata); do
+for p in $(git -C /path/to/fqapp ls-tree -r --name-only 11f463a9 rust/src rust/tests rust/testdata); do
   rel=${p#rust/}
-  [ "$(git -C /path/to/fqapp rev-parse origin/master:$p)" = "$(git hash-object $rel)" ] || echo "DIFF: $rel"
+  [ "$(git -C /path/to/fqapp rev-parse 11f463a9:$p)" = "$(git hash-object $rel)" ] || echo "DIFF: $rel"
 done
 ```
 
-基准下 99 个文件逐字节一致，其余分成两类。
+基准下 **`src/` 83 个文件中 75 个逐字节一致，`tests/` 与 `testdata/` 25 个文件全部一致**
+（合计 100 个），其余分成两类。上游 `rust/src` 共 87 个 `.rs` 文件。
 
 **A. 本项目的偏离（§3.3 登记，共 8 个文件）**：
 
@@ -280,6 +358,10 @@ Phase 0 时 47 个源文件逐字节一致；Phase 2 之后 `server.rs` 与 `dev
 2026-11-21 的第三、四批（§1.4 / §1.5）把偏离文件定为八个：上面六个加 `config.rs`
 （删掉读 APK 资产的单测，见 §3.3 / §4.12）与 `network.rs`（一行 `allow`）。
 `upstream/client.rs` 的临时小改已随上游文件覆盖而消失。
+
+2026-12-05 的第五批（§1.7）没有新增偏离文件：第 9 批重打了 `device/mod.rs` 与
+`server.rs` 的既有偏离，第 10 批重打了 `endpoints/video.rs` 的 `apply_cenc_index`。
+偏离文件仍是八个。
 
 ---
 
@@ -666,6 +748,40 @@ test result: FAILED. 159 passed; 1 failed
 
 本机跑 e2e 时 `find_binary` 优先取 `target/release/`；如果那个二进制早于新增路由，
 活体探测会误报 404。CI 只构建 debug，不受影响；本机复现请显式传 `--binary target/debug/...`。
+
+### 4.13 第五批同步验证（第 9 / 10 批，2026-12-05）
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 严格编译 | `CARGO_INCREMENTAL=0 cargo check --all-targets` | 通过（第 9、10 批各一次） |
+| 严格 lint | `CARGO_INCREMENTAL=0 cargo clippy --all-targets -- -D warnings` | 通过，零警告 |
+| 格式 | `cargo fmt --all -- --check` | 通过 |
+| 全量测试 | `CARGO_INCREMENTAL=0 cargo test --workspace` | **375 → 376（第 9 批）→ 393（第 10 批）passed / 0 failed / 2 ignored** |
+| 接口文档契约（静态） | `python scripts/check_api_doc.py` | OK：67 条路径 / 54 个路由段 / 53 个注册 api（routed 55） |
+| 接口文档契约（活体） | `python clients/python/e2e.py --binary target/debug/fqapi-server.exe` | 7 项全过，文档 67 条路径全部非 404 |
+| 客户端单测 | `python -m unittest -v test_client`（`clients/python`） | 8 passed |
+| 逐字节一致性 | §3.4 的 blob 脚本，基准 `11f463a9` | `tests/` + `testdata/` 25 个文件 **0 差异**；`src/` 83 个中 75 个一致，8 个为 §3.3 登记偏离 |
+
+第 9 批只新增 1 个测试（上游 `server.rs` 的 `occupied_ports_are_skipped_in_order`）；
+第 10 批新增 17 个，分布为 `tests/playback_recovery.rs` 10 → 18（+8）、
+`src/sign/v5.rs` 新增 7 个匿名签名参考向量单测、`tests/video_codec_gate.rs` 9 → 10（+1）、
+`src/upstream/playback_routes.rs` 9 → 10（+1）。**没有任何测试需要为了通过而改断言** —— 两批的
+`tests/` 与 `testdata/` 与上游逐字节一致。
+
+**契约检查器的一处必要改动**（`scripts/check_api_doc.py` 的 `module_params`）：
+新增模块级常量解析。第 10 批引入的 `transcode` 参数在上游写成
+`const TRANSCODE_PARAM: &str = "transcode";` + `params.get_str(TRANSCODE_PARAM)`，
+检查器原先只扫 `get_str("字面量")`，于是把文档里的 `transcode` 误报成
+"read by no module"。改动只解析**本模块内定义**的 `&str` 常量；从别处 import 的常量
+（如 `home.rs` 的 `INTERNAL_DEVICE_PIN_KEY = "_pinned_device"`，由 `dispatch` 注入的内部
+参数）保持不解析，因为那不是公开 query 参数。负向验证：临时往文档插入 `fake_param` 后，
+检查器仍准确报出 2 条（"read by no module" 与 "not read by video.rs/book.rs/comments.rs"），
+还原后恢复通过。这属于"不改就检查不通过"，不是放宽检查。
+
+**本轮未做**：第 11 批（`8006e89d` 设备身份展开重写）暂缓，理由见 §1.7；
+`flate2` 是否换 zlib 后端待决，见 §3.3；真实上游抽查未做（本轮新增的是匿名播放门，
+需可播的短剧出口，`/api/v1/videos/{id}?mode=stream` 的上游空门风险已登记在
+`PORTING-ANALYSIS.md` §9.2）。
 
 ---
 
