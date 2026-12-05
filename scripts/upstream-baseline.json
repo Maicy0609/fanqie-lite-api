@@ -127,6 +127,7 @@
     "src/network_proxy_tests.rs"
   ],
   "local_only": [
-    "src/runtime/mod.rs"
+    "src/runtime/mod.rs",
+    "tests/gzip_signature_input.rs"
   ]
 }

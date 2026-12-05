@@ -11,6 +11,11 @@
 
 ### Added
 
+- **gzip 黄金字节测试**（`crates/fqapi-core/tests/gzip_signature_input.rs`）：`sign/v5.rs` 对
+  "将要发送的 gzip 字节"做哈希，`video.rs` 有 3 处压缩播放请求体后签名，因此 deflate 实现
+  本身就是签名输入的一部分。测试按生产的 body 形状与压缩调用钉住 gzip 长度与 SHA256，
+  并断言 `x-ss-stub` 等于压缩体的 MD5。负向验证：换回 miniz_oxide 后长度由 207 变 206、
+  SHA256 改变，测试立即失败。
 - **上游核心二进制漂移监测**：`scripts/check_upstream_core.py` +
   `scripts/upstream-core-state.json`。上游源码已删，唯一还能说明"上游核心动过"的信号是
   `prebuilt/core/` 的 blob 变化。手动运行（需网络与 `gh`），故意不进 CI。
@@ -72,7 +77,7 @@
 上游刚在"发二进制不给源码"上出了问题，本项目不能重复。每次发布前逐项确认：
 
 - [ ] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`
-- [ ] `cargo test --workspace --locked`（当前基线 **393 passed / 2 ignored**）
+- [ ] `cargo test --workspace --locked`（当前基线 **397 passed / 2 ignored**）
 - [ ] `python scripts/check_api_doc.py`（67 路径 / 54 段 / 53 注册 api）
 - [ ] `python scripts/check_upstream_blobs.py`（与 `11f463a9` 的逐字节一致性）
 - [ ] `python clients/python/e2e.py --binary target/debug/fqapi-server.exe`

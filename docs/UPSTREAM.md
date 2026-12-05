@@ -342,7 +342,8 @@ done
 （合计 100 个），其余分成两类。上游 `rust/src` 共 87 个 `.rs` 文件。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
-`11f463a9` 的 100 个一致文件，并登记 7 个偏离、5 个不搬、1 个本地独有；
+`11f463a9` 的 100 个一致文件，并登记 7 个偏离、5 个不搬、2 个本地独有
+（`src/runtime/mod.rs` 与 `tests/gzip_signature_input.rs`）；
 `scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
 在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
 应一致的文件被改动或消失、不搬清单里的文件出现、登记的偏离消失、以及
@@ -857,9 +858,15 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 | 端到端 | `python clients/python/e2e.py --binary target/debug/fqapi-server.exe` | 7 项全过，67 条文档路径全部非 404 |
 | 客户端单测 | `python -m unittest test_client` | 8 passed |
 
-没有测试断言 gzip 字节（`crypto_vectors.rs` 里没有 gzip/flate 相关向量），所以换后端不改变
-任何测试结果；这也意味着"签名输入与上游一致"这件事目前只有代码层面的论证，没有测试钉住。
-若将来出现签名被上游拒绝的情况，这是第一个要回看的点。
+**已由 `tests/gzip_signature_input.rs` 补上**（2026-12-05）。该测试按 `video.rs` 的
+`v5_playback_body` / `anonymous_playback_body` 形状构造固定 body，用与生产完全相同的
+`GzEncoder::new(Vec::new(), Compression::default())` 压缩，钉住两者的 gzip 长度与 SHA256，
+并断言签名结果里的 `x-ss-stub` 等于压缩体的 MD5。签名本身含 per-process nonce 与时间戳，
+不可钉，故钉的是它的**输入**。
+
+负向验证：把 `flate2` 临时换回默认的 miniz_oxide 后，identified body 长度由 207 变 206、
+anonymous body 的 SHA256 改变，测试立即失败 —— 证明后端确实会改变签名输入，且现在被钉住。
+这也说明换后端时"测试全绿"并不等于"行为没变"，此前正是缺这一层。
 
 ---
 
