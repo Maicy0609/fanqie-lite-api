@@ -15,5 +15,6 @@ pub mod config;
 pub mod health;
 pub mod history;
 pub mod http;
+pub mod metrics;
 pub mod poolkey;
 pub mod tokens;

@@ -52,6 +52,20 @@ struct Core {
 }
 
 static CORE: Lazy<RwLock<Option<Arc<Core>>>> = Lazy::new(|| RwLock::new(None));
+
+/// The media cache directory this process resolved (`<runtime root>/src`).
+///
+/// Set once by `init_core`. `/metrics` reports its size; nothing else may
+/// depend on it, because the path is a runtime decision, not a contract.
+static MEDIA_CACHE_DIR: Lazy<Mutex<Option<PathBuf>>> = Lazy::new(|| Mutex::new(None));
+
+/// The media cache directory, once `init_core` has run.
+pub fn media_cache_dir() -> Option<PathBuf> {
+    MEDIA_CACHE_DIR
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+}
 /// Serializes the whole initialization and shutdown state machine. Concurrent
 /// `init` callers therefore share one startup and all observe `"running"`
 /// instead of racing for the listening port.
@@ -185,6 +199,9 @@ pub async fn init_core(
     let root = resolve_runtime_dir(&config_path, &runtime_dir);
     let src_dir = root.join("src");
     let _ = std::fs::create_dir_all(&src_dir);
+    *MEDIA_CACHE_DIR
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(src_dir.clone());
     // P1-7 one-time sweep: remove plaintext video cache files left by the
     // old in-place decrypt (see endpoints::video). Best-effort and quick —
     // it must never block or fail startup.

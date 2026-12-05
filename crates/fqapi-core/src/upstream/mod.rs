@@ -19,6 +19,9 @@ pub mod shuqi;
 
 pub use client::{ClientError, PinnedDevice, UpstreamClient, UpstreamRequest};
 pub use http::{HttpTransport, RawResponse, TransportError};
+/// Read-only playback door states for `/metrics`. The module itself stays
+/// `pub(crate)`; only these two items are reachable from outside the crate.
+pub use playback_routes::{door_snapshot, DoorStatus};
 
 use num_bigint::BigUint;
 use num_traits::One;

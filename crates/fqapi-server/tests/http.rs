@@ -809,3 +809,65 @@ async fn the_history_records_api_traffic_but_not_the_admin_page() {
     );
     assert_eq!(history[0]["status"], 200);
 }
+
+#[tokio::test]
+async fn metrics_needs_a_token() {
+    let h = start("secret", false, 5).await;
+    let response = client().get(h.url("/metrics")).send().await.expect("get");
+    assert_eq!(
+        response.status(),
+        401,
+        "pool size, door health and cache size are operational detail, not content"
+    );
+}
+
+#[tokio::test]
+async fn metrics_reports_requests_devices_and_doors() {
+    let h = start("secret", false, 5).await;
+
+    // One request first, so the counter is not empty.
+    let warmup = client()
+        .get(h.url("/api/v1/search?query=x"))
+        .bearer_auth("secret")
+        .send()
+        .await
+        .expect("get");
+    assert_eq!(warmup.status(), 200);
+
+    let response = client()
+        .get(h.url("/metrics"))
+        .bearer_auth("secret")
+        .send()
+        .await
+        .expect("get");
+    assert_eq!(response.status(), 200);
+    assert!(
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .starts_with("text/plain"),
+        "the exposition must be text, not JSON"
+    );
+
+    let body = response.text().await.expect("body");
+    assert!(body.contains("fqapi_build_info{version=\""), "{body}");
+    assert!(
+        body.contains("fqapi_requests_total{status=\"200\"}"),
+        "{body}"
+    );
+    assert!(body.contains("fqapi_devices 5\n"), "{body}");
+    assert!(
+        body.contains("fqapi_request_duration_seconds_count"),
+        "{body}"
+    );
+    assert!(
+        body.contains("fqapi_playback_door_blocked{door=\""),
+        "{body}"
+    );
+    // No cache directory exists in this harness (the core is built directly,
+    // without runtime::init_core), so the cache series must be absent rather
+    // than reported as zero.
+    assert!(!body.contains("fqapi_cache_bytes"), "{body}");
+}

@@ -73,9 +73,7 @@
     "src/upstream/cm.rs": "58d190dc1c178bb449622f2a5f19bc82e9bca9f1",
     "src/upstream/dh.rs": "1edce14b8a4569e5da2c20ad23570744265ea06c",
     "src/upstream/http.rs": "18248d7a433f00f1cdffec95af311133e7dd975d",
-    "src/upstream/mod.rs": "38a25079aec4bcf8a7355b2032da4f17d6b7f358",
     "src/upstream/playback_identity.rs": "2a1c65ac540b614e983c4462e39934f931b3c20a",
-    "src/upstream/playback_routes.rs": "6b797695d6a6a35aad4026537ea6ee14d8dc64bd",
     "src/upstream/playback_trace.rs": "7d0bdb51962bc3ec626106cb654c46b974d7483c",
     "src/upstream/shuqi/content.rs": "7dbe0ad8c70ea9415e48f9759341cd5c7a03b5da",
     "src/upstream/shuqi/crypto.rs": "cbbd6a6e633ddebf7c9cbdab9805ed476658c6f2",
@@ -117,7 +115,9 @@
     "src/endpoints/video.rs",
     "src/lib.rs",
     "src/network.rs",
-    "src/server.rs"
+    "src/server.rs",
+    "src/upstream/mod.rs",
+    "src/upstream/playback_routes.rs"
   ],
   "not_ported": [
     "src/api/mod.rs",

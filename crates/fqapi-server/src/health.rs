@@ -48,7 +48,7 @@ pub async fn readyz(State(state): State<AppState>) -> Response {
 ///
 /// `Option` rather than `Result<_, Response>`: `Response` is a large type, and
 /// returning it as an error variant makes every `Result` in this file carry it.
-async fn device_report(state: &AppState) -> Option<(u64, Vec<u8>)> {
+pub(crate) async fn device_report(state: &AppState) -> Option<(u64, Vec<u8>)> {
     let request = Request {
         method: "GET".to_string(),
         path: "/health".to_string(),

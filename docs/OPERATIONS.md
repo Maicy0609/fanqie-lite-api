@@ -120,10 +120,31 @@ tar xzf fqapi-backup-2026-12-05.tar.gz -C "$DATA_DIR"
 指标化（请求数/状态码/耗时、上游错误分类、池 gauge、播放门健康度、缓存字节数）
 见 §9。
 
-## 9. 指标
+## 9. 指标（`GET /metrics`）
 
-尚未提供 `/metrics` 端点。在此之前，指标只能从 §8 的信号里人工读：
-池数量看 `/readyz`，错误分类看 `rust.log`，趋势看 `live_probe.py` 的对比报告。
+手写 Prometheus 文本格式，不引入任何依赖。**需要 token** —— 它报告池数量、门健康度与缓存大小，
+属于运维细节而不是内容，所以不像 `/healthz`、`/readyz` 那样免鉴权。
+
+| 序列 | 类型 | 含义 |
+|---|---|---|
+| `fqapi_build_info{version}` | gauge | 构建版本 |
+| `fqapi_requests_total{status}` | counter | 按响应状态码计数（含被 token 层拒绝的 401/413） |
+| `fqapi_request_duration_seconds_{count,sum,max}` | summary | 请求耗时 |
+| `fqapi_devices` | gauge | 可用设备数（走核心 `/health`，与 `/readyz` 同一口径） |
+| `fqapi_cache_bytes` / `fqapi_cache_entries` | gauge | 媒体缓存体积与文件数，30 秒内复用一次探测结果 |
+| `fqapi_playback_door_blocked{door,host}` | gauge | 该门是否正被冷却停用 |
+| `fqapi_playback_door_empty{door,host}` | gauge | 该门上一次响应是否空 body |
+| `fqapi_playback_door_last_success_age_seconds{door,host}` | gauge | 距上次成功的秒数，从未成功为 `-1` |
+
+门列表遍历 `routes()` 而不是健康表：**从未被探测过的门也会出现**（显示为健康），
+否则刚启动的进程会显示成"所有门都失败"。
+
+**未提供的：上游错误分类**（`DeviceFailed` / `Transient` / `EmptyPlaybackBody` / `TooLarge`）。
+`endpoints/base.rs` 在边界上把 `ClientError` 压成 `ApiError::Internal`，服务端拿到响应时类别已经丢了；
+要按类计数就得改动一个与上游逐字节一致的文件。状态码计数已经能看出错误总量。
+
+`fqapi_devices` 与缓存序列在核心未通过 `runtime::init_core` 初始化时会被**省略**（不是报 0）——
+集成测试就是这种情况。
 
 ## 10. 媒体缓存（`<data-dir>/src/`）
 

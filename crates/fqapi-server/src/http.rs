@@ -54,6 +54,8 @@ pub struct AppState {
     pub pretty_json: bool,
     /// Compress JSON responses for clients that accept gzip (`--gzip-json`).
     pub gzip_json: bool,
+    /// Counters behind `/metrics`; filled by the access-log middleware.
+    pub metrics: Arc<crate::metrics::Metrics>,
 }
 
 impl AppState {
@@ -71,6 +73,7 @@ impl AppState {
             cors_origins: cfg.cors_origins.clone(),
             pretty_json: cfg.pretty_json,
             gzip_json: cfg.gzip_json,
+            metrics: Arc::new(crate::metrics::Metrics::new()),
         }
     }
 }
@@ -79,6 +82,9 @@ impl AppState {
 /// a probe has no token, and neither route reveals content.
 pub fn router(state: AppState) -> Result<Router, String> {
     let api = Router::new()
+        // Behind the token layer on purpose: it reports pool size, door health
+        // and cache size, which is operational detail rather than content.
+        .route("/metrics", get(crate::metrics::handler))
         .fallback(dispatch_handler)
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -137,6 +143,9 @@ async fn log_access(
     let response = next.run(request).await;
 
     let millis = started.elapsed().as_millis() as u64;
+    state
+        .metrics
+        .record(response.status().as_u16(), millis.saturating_mul(1000));
     println!(
         "[I] {} access: {method} {path} {} {}ms",
         iso_utc_now(),

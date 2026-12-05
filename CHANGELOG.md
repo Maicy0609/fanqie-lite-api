@@ -11,6 +11,13 @@
 
 ### Added
 
+- **手写 `/metrics` 端点**（需 token）：Prometheus 文本格式，不引入任何依赖。提供
+  `fqapi_build_info`、`fqapi_requests_total{status}`、`fqapi_request_duration_seconds_{count,sum,max}`、
+  `fqapi_devices`、`fqapi_cache_bytes` / `fqapi_cache_entries`、以及播放门的
+  `fqapi_playback_door_{blocked,empty,last_success_age_seconds}{door,host}`。
+  计数器由最外层的访问日志中间件填充（含被 token 层拒绝的请求）。
+  上游错误分类**未提供**：`endpoints/base.rs` 在边界上把 `ClientError` 压成
+  `ApiError::Internal`，按类计数需要改动与上游逐字节一致的文件；状态码计数已能看出错误总量。
 - **媒体缓存的孤儿在途文件清扫**（`sweep_stale_cache_parts`）：LRU prune 刻意不碰在途文件
   （并发的下载拥有它们），所以崩溃或磁盘满留下的 `.part` / `.tmp` 此前永远不会被清理。
   现在启动时清扫超过 2 小时的残留；未来时间戳（时钟跳变）不动，删除失败只记日志，
@@ -84,7 +91,7 @@
 上游刚在"发二进制不给源码"上出了问题，本项目不能重复。每次发布前逐项确认：
 
 - [ ] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`
-- [ ] `cargo test --workspace --locked`（当前基线 **404 passed / 2 ignored**）
+- [ ] `cargo test --workspace --locked`（当前基线 **414 passed / 2 ignored**）
 - [ ] `python scripts/check_api_doc.py`（67 路径 / 54 段 / 53 注册 api）
 - [ ] `python scripts/check_upstream_blobs.py`（与 `11f463a9` 的逐字节一致性）
 - [ ] `python clients/python/e2e.py --binary target/debug/fqapi-server.exe`

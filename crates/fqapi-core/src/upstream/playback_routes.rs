@@ -273,6 +273,48 @@ pub fn reset_state_for_tests() {
     with_state(|state| *state = PlaybackRouteState::default());
 }
 
+/// One playback door's current state, as `/metrics` reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoorStatus {
+    /// `Debug` form of the door enum, so a new door shows up here without
+    /// touching this function.
+    pub door: String,
+    pub host: &'static str,
+    /// Parked by a cooldown right now.
+    pub blocked: bool,
+    /// The last answer from this door was an empty body.
+    pub empty: bool,
+    /// How long ago this door last succeeded, if it ever has.
+    pub last_success_age_ms: Option<u64>,
+}
+
+/// A read-only snapshot of every playback route, including untouched ones.
+///
+/// `/metrics` is the only caller. Iterating `routes()` rather than the health
+/// map means a door that has never been probed still appears, as healthy -
+/// otherwise a freshly started process would report an empty door list and look
+/// like every door had failed. The state lock is held only for the copy.
+pub fn door_snapshot() -> Vec<DoorStatus> {
+    let now = now_ms();
+    with_state(|state| {
+        let mut rows: Vec<DoorStatus> = routes()
+            .into_iter()
+            .map(|route| {
+                let health = state.health_for(route);
+                DoorStatus {
+                    door: format!("{:?}", route.door),
+                    host: route.host(),
+                    blocked: health.blocked_until_ms > now,
+                    empty: health.empty,
+                    last_success_age_ms: health.last_success_ms.map(|ms| now.saturating_sub(ms)),
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| (a.door.as_str(), a.host).cmp(&(b.door.as_str(), b.host)));
+        rows
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,5 +463,40 @@ mod tests {
         assert!(routes()
             .iter()
             .all(|route| route.host().starts_with("https://api5-normal-")));
+    }
+
+    #[test]
+    fn the_snapshot_lists_every_door_even_when_none_was_probed() {
+        let rows = door_snapshot();
+        assert_eq!(
+            rows.len(),
+            routes().len(),
+            "every route must appear, probed or not"
+        );
+        assert!(rows.iter().all(|row| !row.host.is_empty()));
+        assert!(rows.iter().all(|row| !row.door.is_empty()));
+        // Deliberately no "all healthy" assertion: the state is process-wide and
+        // the tests in `endpoints::video` park doors on it from parallel
+        // threads, so cleanliness cannot be asserted here. What matters is that
+        // the snapshot never omits a route - an empty door list would read as
+        // "every door failed". The parked case is covered below.
+    }
+
+    #[test]
+    fn the_snapshot_reports_a_parked_door() {
+        reset_state_for_tests();
+        let v5 = routes()[0];
+        with_state(|state| state.failed(v5, now_ms(), true));
+
+        let rows = door_snapshot();
+        let row = rows
+            .iter()
+            .find(|row| row.door == format!("{:?}", v5.door) && row.host == v5.host())
+            .expect("the parked door is in the snapshot");
+        assert!(
+            row.blocked,
+            "a door inside its cooldown must read as blocked"
+        );
+        reset_state_for_tests();
     }
 }

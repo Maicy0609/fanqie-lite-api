@@ -315,6 +315,8 @@ Phase 0 的目标是"骨架，不改行为"。因此偏离只有"删掉不存在
 | 增量 | `src/server.rs` | `handler()` 里的 `use crate::api::{race_dispatch, RaceOutcome}` 改为 `use crate::runtime::…` | 无（§3.2 重命名的连带影响：上游 `5b536cf` 新增的引用要跟着改路径） |
 | 增量 | `src/server.rs` | `is_port_in_use` 拆成 `#[cfg(windows)]` / `#[cfg(not(windows))]` 两个单表达式函数。上游写成一个 `if` 链 + 结尾 `false`；在 Linux 上 `#[cfg(windows)]` 臂被裁掉后它退化成 `if cond { return true; } false`，被 clippy 1.100 的 `needless_bool` 判为错误（CI 的 clippy 跑在 ubuntu） | 无（两平台行为等价） |
 | 0 | `src/core_log.rs` | 删 `android_logger` 分支：`LOGCAT_TAG` 常量、`CoreLogger.android` 字段、`new()` 中的初始化、`log()` 中的镜像、`flush()` 中的转发；文档注释同步 | **有**：不再镜像到 logcat（服务端没有 logcat） |
+| 增量 | `src/upstream/playback_routes.rs` | 新增只读的 `door_snapshot()` 与 `DoorStatus`，供 `/metrics` 报告播放门健康度。遍历 `routes()` 而非健康表，所以从未被探测过的门也会列出（否则刚启动的进程会显示成「所有门都失败」） | 无（只读快照，不参与门的选择与冷却） |
+| 增量 | `src/upstream/mod.rs` | `pub use playback_routes::{door_snapshot, DoorStatus};` —— 模块本身仍是 `pub(crate)`，只把这两项导出到 crate 外 | 无 |
 | 4 | `src/core_log.rs` | `log()` 写完文件后把同一行 `println!` 到 stdout（3 行） | **有**：容器只采集 stdout，否则 `docker logs` 里看不到任何核心诊断 |
 | 0 | `Cargo.toml` | 删 `flutter_rust_bridge`、`android_logger`、`[build-dependencies] cc`、`crate-type` 改为 `["rlib"]`；第 8 批恢复 `reqwest` 的 `socks` feature 与 `[target.'cfg(any(windows, target_os = "linux"))'.dependencies] reqwest/blocking`（`network.rs` 需要） | 无 |
 | 0 | 根 `Cargo.toml` | 新增 workspace；`[profile.*]` 从成员清单移到根（Cargo 只认根 profile） | 无 |
@@ -338,11 +340,11 @@ for p in $(git -C /path/to/fqapp ls-tree -r --name-only 11f463a9 rust/src rust/t
 done
 ```
 
-基准下 **`src/` 83 个文件中 75 个逐字节一致，`tests/` 与 `testdata/` 25 个文件全部一致**
-（合计 100 个），其余分成两类。上游 `rust/src` 共 87 个 `.rs` 文件。
+基准下 **`src/` 83 个文件中 73 个逐字节一致，`tests/` 与 `testdata/` 25 个文件全部一致**
+（合计 98 个），其余分成两类。上游 `rust/src` 共 87 个 `.rs` 文件。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
-`11f463a9` 的 100 个一致文件，并登记 7 个偏离、5 个不搬、3 个本地独有
+`11f463a9` 的 100 个一致文件，并登记 9 个偏离、5 个不搬、3 个本地独有
 （`src/runtime/mod.rs`、`tests/gzip_signature_input.rs`、`src/endpoints/video/cache_sweep.rs`）；
 `scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
 在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
@@ -355,12 +357,13 @@ done
 基线放在 `scripts/` 而非 `docs/`，是因为 CI 的 `paths-ignore` 忽略 `docs/**` 与 `**.md`，
 而"只改基线"恰恰最该被验证。
 
-**A. 本项目的偏离（§3.3 登记，共 8 个文件）**：
+**A. 本项目的偏离（§3.3 登记，共 9 个文件）**：
 
 ```
 src/lib.rs            src/runtime/mod.rs     src/server.rs
 src/device/mod.rs     src/core_log.rs        src/endpoints/video.rs
 src/config.rs         src/network.rs
+src/upstream/mod.rs    src/upstream/playback_routes.rs
 ```
 
 （`runtime/mod.rs` 在上游叫 `api/mod.rs`，所以它不出现在逐字节比对的 DIFF 里，
