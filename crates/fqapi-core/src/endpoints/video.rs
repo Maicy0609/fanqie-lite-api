@@ -16,8 +16,8 @@ use tokio::io::AsyncWriteExt;
 use tokio::time::Instant;
 
 use crate::endpoints::base::{
-    video_detail_headers, video_detail_url, Upstream, UpstreamMode, UpstreamRequestSpec,
-    UA_ANDROID_BROWSER, UA_WINDOWS_BROWSER,
+    multi_video_detail_url, video_detail_headers, video_detail_url, Upstream, UpstreamMode,
+    UpstreamRequestSpec, UA_ANDROID_BROWSER, UA_WINDOWS_BROWSER,
 };
 use crate::endpoints::util::{default_val, go_query_escape, int_default, user_agent_headers};
 use crate::endpoints::{Ctx, Params, Server};
@@ -2922,13 +2922,12 @@ fn optional_int(raw: &str) -> (i64, bool) {
     (int_default(trimmed, 0), true)
 }
 
-fn video_detail_body(
-    series_id: &str,
+fn video_detail_biz_param(
     video_id_type: i64,
     source: i64,
     video_platform: i64,
     has_platform: bool,
-) -> ApiResult<Vec<u8>> {
+) -> Map<String, Value> {
     let mut biz_param = Map::new();
     biz_param.insert("device_level".to_string(), json!(3));
     biz_param.insert("need_all_video_definition".to_string(), json!(true));
@@ -2939,15 +2938,169 @@ fn video_detail_body(
     if has_platform {
         biz_param.insert("video_platform".to_string(), json!(video_platform));
     }
+    biz_param
+}
 
+fn video_detail_body(
+    series_id: &str,
+    video_id_type: i64,
+    source: i64,
+    video_platform: i64,
+    has_platform: bool,
+) -> ApiResult<Vec<u8>> {
     let mut out = Map::new();
     out.insert(
         "series_id".to_string(),
         Value::String(series_id.to_string()),
     );
-    out.insert("biz_param".to_string(), Value::Object(biz_param));
+    out.insert(
+        "biz_param".to_string(),
+        Value::Object(video_detail_biz_param(
+            video_id_type,
+            source,
+            video_platform,
+            has_platform,
+        )),
+    );
     serde_json::to_vec(&out)
         .map_err(|e| ApiError::Internal(format!("marshal video detail body: {e}")))
+}
+
+// ---------------------------------------------------------------------------
+// series/batch（独立维护新增：官方 multi_video_detail 的批量详情）
+// ---------------------------------------------------------------------------
+
+/// 官方客户端一屏批量预热 5 部；上限按这个实测用法钉住，不猜上游容忍度。
+const SERIES_BATCH_MAX: usize = 5;
+
+fn handle_series_batch<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value>> {
+    Box::pin(async move {
+        let series_ids = parse_series_ids(&params.get_str("series_ids"))?;
+        let (platform, has_platform) = optional_int(&params.get_str("video_platform"));
+        let body = series_batch_body(
+            &series_ids,
+            int_default(&params.get_str("video_id_type"), 1),
+            int_default(&params.get_str("source"), 5),
+            platform,
+            has_platform,
+        )?;
+
+        Upstream::new(ctx.up.clone())
+            .json(&UpstreamRequestSpec {
+                mode: UpstreamMode::DeviceSigned,
+                method: Some("POST".to_string()),
+                raw_url: Some(multi_video_detail_url()),
+                body: Some(body),
+                headers: video_detail_headers(),
+                ..Default::default()
+            })
+            .await
+    })
+}
+
+/// `series_ids` 是逗号分隔的数字 id 列表：去空白、去重、非空、上限 5。
+fn parse_series_ids(raw: &str) -> ApiResult<Vec<String>> {
+    let mut ids: Vec<String> = Vec::new();
+    for part in raw.split(',') {
+        let id = part.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if id.len() > 19 || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(ApiError::BadRequest(
+                "series_ids参数必须是逗号分隔的数字id".to_string(),
+            ));
+        }
+        if !ids.iter().any(|seen| seen == id) {
+            ids.push(id.to_string());
+        }
+    }
+    if ids.is_empty() {
+        return Err(ApiError::BadRequest("缺少series_ids参数".to_string()));
+    }
+    if ids.len() > SERIES_BATCH_MAX {
+        return Err(ApiError::BadRequest(format!(
+            "series_ids参数最多{SERIES_BATCH_MAX}个id"
+        )));
+    }
+    Ok(ids)
+}
+
+fn series_batch_body(
+    series_ids: &[String],
+    video_id_type: i64,
+    source: i64,
+    video_platform: i64,
+    has_platform: bool,
+) -> ApiResult<Vec<u8>> {
+    let mut out = Map::new();
+    // 上游 body 配方（2026-12-13 真实验证）：字段名是单数 `series_id`，
+    // 值是逗号拼接字符串；`series_ids` 数组/字符串与 `series_id` 数组
+    // 均被上游拒绝（100001 / HTTP 400）。
+    out.insert("series_id".to_string(), Value::String(series_ids.join(",")));
+    out.insert(
+        "biz_param".to_string(),
+        Value::Object(video_detail_biz_param(
+            video_id_type,
+            source,
+            video_platform,
+            has_platform,
+        )),
+    );
+    serde_json::to_vec(&out)
+        .map_err(|e| ApiError::Internal(format!("marshal series batch body: {e}")))
+}
+
+#[cfg(test)]
+mod series_batch_tests {
+    use super::*;
+
+    #[test]
+    fn parse_series_ids_trims_dedupes_and_keeps_order() {
+        let ids = parse_series_ids(" 7690406030894713881 , 123 ,7690406030894713881,").unwrap();
+        assert_eq!(ids, vec!["7690406030894713881", "123"]);
+    }
+
+    #[test]
+    fn parse_series_ids_rejects_empty_non_numeric_and_over_limit() {
+        assert!(parse_series_ids("").is_err());
+        assert!(parse_series_ids(" , ").is_err());
+        assert!(parse_series_ids("123,abc").is_err());
+        assert!(parse_series_ids("1,2,3,4,5,6").is_err());
+        assert!(parse_series_ids("1,2,3,4,5").is_ok());
+    }
+
+    #[test]
+    fn series_batch_body_carries_ids_and_biz_param() {
+        let body =
+            series_batch_body(&["111".to_string(), "222".to_string()], 1, 5, 0, false).unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["series_id"], json!("111,222"));
+        assert_eq!(value["biz_param"]["video_id_type"], json!(1));
+        assert_eq!(value["biz_param"]["source"], json!(5));
+        assert!(value["biz_param"].get("video_platform").is_none());
+
+        let body = series_batch_body(&["111".to_string()], 1, 5, 3, true).unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["biz_param"]["video_platform"], json!(3));
+    }
+
+    #[test]
+    fn single_detail_body_is_unchanged_by_biz_param_extraction() {
+        let body = video_detail_body("111", 1, 5, 0, false).unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["series_id"], json!("111"));
+        assert_eq!(value["biz_param"]["device_level"], json!(3));
+        assert_eq!(value["biz_param"]["need_all_video_definition"], json!(true));
+        assert_eq!(value["biz_param"]["need_mp4_align"], json!(false));
+        assert_eq!(value["biz_param"]["use_os_player"], json!(false));
+        assert!(value["biz_param"].get("video_platform").is_none());
+    }
+
+    #[test]
+    fn multi_detail_url_targets_the_multi_endpoint() {
+        assert!(multi_video_detail_url().contains("/novel/player/multi_video_detail/v1/"));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4454,6 +4607,7 @@ fn aes_encrypt_block(key: &[u8], block: &[u8; 16]) -> Result<[u8; 16], String> {
 pub fn register(s: &mut Server) {
     s.add_route("video", handle_video);
     s.add_route("video_detail", handle_video_detail);
+    s.add_route("series_batch", handle_series_batch);
     s.add_route("pseries", handle_pseries);
 }
 

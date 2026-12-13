@@ -414,6 +414,14 @@ fn match_series(parts: &[&str], q: &Params) -> Option<RouteMatch> {
     if parts.is_empty() {
         return None;
     }
+    // 批量剧集详情（独立维护新增，上游冻结基线没有）：`batch` 是保留段，
+    // 不能被当成 series_id 落到单条详情（上游会回 100001）。
+    if parts.len() == 1 && parts[0] == "batch" {
+        return Some(RouteMatch {
+            api: "series_batch",
+            params: q.clone(),
+        });
+    }
     let mut p = q.clone();
     p.set("series_id", parts[0]);
     if parts.len() == 2 && parts[1] == "related" {

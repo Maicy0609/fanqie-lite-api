@@ -31,7 +31,6 @@
     "src/endpoints/manga/download.rs": "153537f3c307e42240d564bef9db451a0e4102b9",
     "src/endpoints/mod.rs": "cecdad71d94e1ad9df02c53eb96eee38c6c709e5",
     "src/endpoints/reader_video.rs": "f05e22fcff07da343bb157c054ba980450511a25",
-    "src/endpoints/router.rs": "73edda2490ae2505faf5cd5b5c7d5048914b80eb",
     "src/endpoints/search.rs": "afac7e4dc06321fccc201f36eb88d0be587ebad2",
     "src/endpoints/session.rs": "869e068252e11ddd05913884c377d3b3f2bc3cbd",
     "src/endpoints/shuqi/book.rs": "e88fd1184cf4d5e9d3c1b651bd8be2ae7d49a5c2",
@@ -112,6 +111,7 @@
     "src/core_log.rs",
     "src/device/mod.rs",
     "src/endpoints/base.rs",
+    "src/endpoints/router.rs",
     "src/endpoints/video.rs",
     "src/lib.rs",
     "src/network.rs",
@@ -130,6 +130,7 @@
     "src/endpoints/video/cache_sweep.rs",
     "src/endpoints/video/cenc_sample_entry.rs",
     "src/runtime/mod.rs",
-    "tests/gzip_signature_input.rs"
+    "tests/gzip_signature_input.rs",
+    "tests/series_batch_contract.rs"
   ]
 }

@@ -92,7 +92,7 @@ python clients/python/e2e.py --binary target/debug/fqapi-server
 ## 本仓库的额外约束
 
 - **上游已冻结**：`11f463a9` 是最后一份含 Rust 源码的上游提交。
-  `scripts/upstream-baseline.json` 钉住与它逐字节一致的 97 个文件；
+  `scripts/upstream-baseline.json` 钉住与它逐字节一致的 96 个文件；
   改动这些文件属于"引入偏离"，必须在 `docs/UPSTREAM.md` §3.3 登记。
 - **新增 `src/` / `tests/` / `testdata/` 下的文件**会被一致性检查判为"未登记"，
   必须有意识地归类。重新生成基线需要维护者保存的本地 `11f463a9` 快照，公开上游

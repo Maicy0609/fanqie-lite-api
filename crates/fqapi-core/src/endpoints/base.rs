@@ -199,6 +199,15 @@ pub fn video_detail_url() -> String {
     )
 }
 
+/// 批量剧集详情（独立维护新增）：与单条详情同 host、同 query 袋，
+/// 只有路径换成官方的 `multi_video_detail`。
+pub fn multi_video_detail_url() -> String {
+    video_detail_url().replace(
+        "/novel/player/video_detail/v1/",
+        "/novel/player/multi_video_detail/v1/",
+    )
+}
+
 /// Go's `reading724Params` (content_util.go): the 7.2.4.32 query bag every
 /// reading endpoint starts from. The order is the Go map's literal order and
 /// is kept so tests can pin the exact bag; the wire encoding sorts keys.

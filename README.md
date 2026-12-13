@@ -3,7 +3,7 @@
 把 fqapp（现 [novel-sound](https://github.com/ch6vip/novel-sound)）的后端（Rust 核心）
 移植为**独立 HTTP 服务**，让前端可以多平台复用、前后端分离、并接入第三方工具。
 
-当前发布版本：**v0.3.0**，变更见 `CHANGELOG.md`。核心与上游冻结基线 `11f463a9` 的关系以文件为单位登记：97 个文件逐字节
+当前发布版本：**v0.3.0**，变更见 `CHANGELOG.md`。核心与上游冻结基线 `11f463a9` 的关系以文件为单位登记：96 个文件逐字节
 一致，其余偏离、未搬运与本地独有文件见 `docs/UPSTREAM.md` §3。
 
 ## 快速开始
@@ -227,7 +227,7 @@ dispatch 与响应对象构造，不含流式媒体传输和外层 gzip/CORS 处
 crates/fqapi-core/     # 从 fqapp/rust 移植的核心（偏离见 docs/UPSTREAM.md §3）
   src/runtime/         # 进程级状态：init / shutdown / 取消 / 超时
   src/dispatch.rs      # 唯一分发器（Request -> Response，HTTP 形状）
-  src/endpoints/       # 53 个已注册 API / 68 条文档路径（含书旗 4 条、2 条未实现路径）
+  src/endpoints/       # 54 个已注册 API / 69 条文档路径（含书旗 4 条、2 条未实现路径）
   src/sign/            # x-argus / x-ladon / x-gorgon / simon / sm3 / 短剧 V5
   src/device/          # 设备池 + 四步注册 + 池文件加密
   src/upstream/        # 带签名的 HTTP、设备轮换、CM/DH 握手、播放门与预算
@@ -264,7 +264,7 @@ docs/
 ## 客户端
 
 `clients/python/` 是一个纯标准库的参考实现和端到端测试驱动器；它只覆盖常用子集，
-不是 68 条路径的完整客户端，接口契约以 `docs/API.md` 为准：
+不是 69 条路径的完整客户端，接口契约以 `docs/API.md` 为准：
 
 ```bash
 export FQ_API_TOKEN=your-token
@@ -288,7 +288,7 @@ api.media_url("/src/img_abc.jpg")   # 自动带上 ?token=
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked             # 当前基线 437 passed（2 ignored）
+cargo test --workspace --locked             # 当前基线 445 passed（2 ignored）
 python scripts/check_api_doc.py
 python scripts/check_upstream_blobs.py
 cd clients/python && python -m unittest
@@ -298,7 +298,7 @@ python clients/python/e2e.py --binary target/debug/fqapi-server
 
 `check_api_doc.py` 是结构性检查：核对文档路径片段、参数名、注册关系和少数必填项，
 不证明默认值、枚举、响应字段、状态码或鉴权语义全部正确。加
-`--base-url http://127.0.0.1:18921 --token <token>` 会探测 66 条已实现文档路径是否
+`--base-url http://127.0.0.1:18921 --token <token>` 会探测 67 条已实现文档路径是否
 返回 404，跳过 2 条已知未实现路径。
 
 CI（`.github/workflows/ci.yml`）跑五道门槛：fmt+clippy、cargo test、API 文档契约+

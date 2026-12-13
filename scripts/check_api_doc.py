@@ -63,6 +63,7 @@ ROUTE_REQUIRED = {
         "reply_to_comment_id",
     },
     ("GET", "/api/v1/videos/{video_id}/danmaku"): {"series_id"},
+    ("GET", "/api/v1/series/batch"): {"series_ids"},
     ("POST", "/api/v1/account/fanqie/history"): {
         "cookie",
         "offset",
