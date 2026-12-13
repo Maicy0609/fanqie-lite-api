@@ -76,7 +76,7 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 |---|---|---|---|---|
 | GET | `/api/v1/search` | `query` 或 `q` | `offset` `passback` `count` `tab_type`(1) `search_type` | 综合搜索。`tab_type`：综合 1 / 小说 3 / 短剧 11 / 漫画 8 / 听书 2 |
 | GET | `/api/v1/search/fanqie` | `query` 或 `q` | `offset` | 换用番茄另一条搜索上游 |
-| GET | `/api/v1/search/suggest` | — | — | **未实现**：路由存在但没有注册 handler，返回 `404 unsupported api type` |
+| GET | `/api/v1/search/suggest` | — | — | **未实现**：路由存在但没有注册 handler，返回 `404 unsupported api type`。旧 Go 后端曾以 `q` 提供联想词，Rust 核心冻结基线中只有路由没有 handler；不要把它当可用接口 |
 | GET | `/api/v1/search/hot` | — | `show_type`(472) | 热搜榜（官方 472 榜单） |
 | GET | `/api/v1/search/cue` | — | `cue_type` `tab_type` `tab_name` | 搜索框轮播提示 |
 | GET | `/api/v1/category` | — | `category_tab`(1) | 分类首页（1 男频 / 2 女频） |
@@ -118,7 +118,7 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 | GET | `/api/v1/chapters/{item_id}/reviews` | — | `count` `offset` | 章评 |
 | GET | `/api/v1/chapters/{item_id}/paragraphs/{n}/reviews` | — | `count` `offset` | 第 n 段段评 |
 | GET | `/api/v1/chapters/{item_id}/paragraphs/{n}/short-reviews` | — | 同上 | 段评（短） |
-| GET | `/api/v1/chapters/{item_id}/timeline` | — | — | 听书字幕时间轴 |
+| GET | `/api/v1/chapters/{item_id}/timeline` | — | `genre`(4) `tone_id`(99) | 听书字幕时间轴。历史实测表明默认 `genre=4, tone_id=99` 可能稳定返回 `1301008 no available speech text`；调用方应显式传 `genre=1` 或 `0` 与有效 `tone_id`，并把 `1301008` 视为“无字幕”而非传输失败 |
 | GET | `/api/v1/chapters/{item_id}/timepoints` | `book_id` | `tone_id` `req_type`(3) | 听书与正文的同步映射：音频毫秒 → 段落/字符偏移 |
 
 正文有多条解密链。单章接口在特定失败且能确定 `book_id` 时会回落到 `chapters/full`，
@@ -183,9 +183,9 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
-| GET | `/api/v1/authors/{author_id}` | — | — | 作者信息 |
-| GET | `/api/v1/authors/{author_id}/bookshelf` | — | `count` `offset` | 作者作品 |
-| GET | `/api/v1/rank/{rank_id}` | — | `algo_type` `genre_tab` `offset` `count` `rank_sub_info_id` | 榜单数据 |
+| GET | `/api/v1/authors/{author_id}` | — | — | 作者信息；作者作品看响应里的 `author_book_info` |
+| GET | `/api/v1/authors/{author_id}/bookshelf` | — | `count`(30) `offset`(0) | 分类书单聚合，**不是该作者的作品列表**；历史实测返回条目可包含大量不同作者。作者作品应读 `/authors/{author_id}` 的 `author_book_info` |
+| GET | `/api/v1/rank/{rank_id}` | — | `algo_type`(101) `genre_tab`(2) `offset`(0) `rank_sub_info_id`(2) | 榜单数据。`rank_id` 必须是首页榜单卡片的真实 `cell_id_str`，占位 id 可能 `code=0` 但零条目；目录在首页卡片的 `rank_with_category_data.rank_algo_list[]` / `sub_info_list[]`，作品可能位于 `cell_view.cell_data[].book_data` 或再下钻一层的 `cell_view.cell_data[].cell_data[].book_data`，解析时先看本层再下钻；省略 `rank_sub_info_id` 时默认 `2`，不等于历史目录中的“全部”分类 `0` |
 
 ## 其它
 

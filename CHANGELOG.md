@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Documentation
+
+- 蒸馏上游 Git 历史残留中的后端实测契约：明确 `search/suggest` 未实现、timeline 默认参数陷阱、author bookshelf 并非作者作品、rank 真实 `cell_id_str` 与两层响应形状，并在协议画像中记录独立维护的黑盒判据。
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

@@ -148,9 +148,41 @@ V5 播放签名：
 | 离线 e2e | `python clients/python/e2e.py --binary …` | 真实二进制 + mock 上游，探测 65 条已实现文档路径 |
 | 活体 | `python clients/python/live_probe.py …` | 手动只读真实上游探针，记录状态与响应形状 |
 
-**上游已无源码可对照**，所以前三层是自持的；上游侧的唯一信号是
-`check_upstream_core.py` 的二进制 blob 变化，以及公开壳 `lib/src/rust/` 的 FRB 绑定
+**上游已无源码可对照**，所以前三层是自持的；上游侧的主要信号是
+`check_upstream_core.py` 的二进制 blob 变化、公开壳 `lib/src/rust/` 的 FRB 绑定，
+以及公开 plugin host 的接缝契约
 （注意：闭源后该绑定已零变更，不能当作"上游没动"的证据）。
+
+## 历史残留蒸馏：独立维护的黑盒判据
+
+上游 Git 历史中删除的 `.agents/notes`（2026-09）、`AGENTS.md`（至 2026-10-21）、
+`patches/fqapi/README`（至 2026-09-24）与删源前 `DEVELOPMENT` 快照（2026-12-01）
+只作为**历史证据**使用，不原样入库，也不代表当前上游事实。引用时
+标注日期；能由当前代码、离线夹具或 live probe 复核的，才升级为本项目契约。
+
+来源链锚点（2026-12-02 的 prebuilt README）：公开仓冻结基线 `11f463a9` 对应
+私仓核心提交 `6a46130f`、导入 tree `f4821088`、App `1.0.207+212` 与 FRB `2.13.0`。这条链用于解释
+`check_upstream_core.py` 的 blob 漂移起点；后续成品版本、平台数或 plugin host 变化只
+是协议信号，不能反推闭源核心内部实现。
+
+从历史实测中保留以下判据：
+
+| 现象 | 判据 |
+|---|---|
+| `code=0` 但列表为空 | 先怀疑参数命名空间、真实容器 id 或响应下钻层级，不要先怀疑签名。段评、榜单和作者书单都出现过这种静默失败 |
+| 段评计数有数、列表为空 | 核对 `book_id`、章节 `group_id`、`para_index`、`item_version` 与 `server_channel=38`；官方宿主值不保证对匿名设备有效 |
+| timeline 返回 `1301008` | 先显式传 `genre=1/0` 与有效 `tone_id`；仍为 `1301008` 时按“无字幕”处理 |
+| 作者页作品不对 | 读作者信息响应里的 `author_book_info`；`authors/{id}/bookshelf` 是分类书单聚合，不是作者作品 |
+| 榜单零条目 | `rank_id` 必须是首页卡片真实 `cell_id_str`；解析时先看 `cell_view.cell_data[].book_data`，没有再下钻一层，并用条目数而非 `code` 验证 |
+| 搜索联想 404 | 旧 Go 后端曾有 `search/suggest`，Rust 冻结基线只有 `search_predict` 路由、没有 handler；这是已知未实现，不是线上回归 |
+| 正文看似成功但仍是密文 | 图文正文只接受解密成功标记 `content_decrypted=true` 且正文为非空 UTF-8；旧头格式兼容不能放宽这个成功判据 |
+| 详情字段解析为空 | 上游数值常以字符串返回，音色字段用小写键；字段名与语义不一致时以真实响应形状为准 |
+
+独立维护时，公开壳的 FRB 绑定、prebuilt blob，以及当前公开 plugin host（2026-12-13
+观察）的 signed-request 映射和 manifest 规则，都是**接缝信号**；后者不是历史残留
+材料本身证明的内容。发现变化后先做黑盒差分：离线契约 → mock 上游 →
+手动 live probe。不要因为上游公开仓出现新 UI 或插件能力，就默认本服务必须跟随；
+是否吸收取决于 HTTP 服务场景、鉴权边界和可验证性。
 
 ## 改常量时的规矩
 
