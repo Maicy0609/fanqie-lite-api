@@ -1,9 +1,10 @@
 //! Process-wide core state: initialization, cancellation and deadlines.
 //!
-//! Ported verbatim from the upstream `api` module. Upstream this was the
-//! flutter_rust_bridge surface; here the same entry points are what an HTTP
-//! handler calls, so the module is named for what it owns rather than for a
-//! transport that no longer exists. The behaviour is unchanged:
+//! Adapted from the upstream `api` module. Upstream this was the
+//! flutter_rust_bridge surface; here the entry points serve the public HTTP
+//! server and tests, so the module is named for what it owns rather than for a
+//! transport that no longer exists. Registered behaviour changes are listed in
+//! `docs/UPSTREAM.md` §3.3:
 //!
 //! Callers reach the business code through [request] (id-keyed, cancellable) or
 //! by calling `dispatch` directly. Requests carry an id so they can be
@@ -13,8 +14,8 @@
 //! Tokio file I/O is not cancellable once submitted - so cancellation is a
 //! "stop the work", not a transaction.
 //!
-//! `server.rs` (the upstream loopback adapter) is retained unchanged for now:
-//! the host tests depend on `server::serve`, and Phase 1 builds the public
+//! `server.rs` (the upstream loopback adapter) is retained for tests and
+//! local readers. The public server disables it and builds its authenticated
 //! listener on top of the same dispatcher.
 
 use std::collections::HashMap;
@@ -158,8 +159,9 @@ pub async fn init(
 /// the loopback adapter - its read routes answer any local client without a
 /// capability - so it calls this directly with
 /// [`ListenMode::Disabled`](crate::server::ListenMode::Disabled). The origin
-/// override is the offline test seam: it redirects every upstream call to a
-/// local mock server.
+/// override is the offline test seam: it redirects ordinary upstream calls
+/// to a local mock server. Account routes use a separate fixed-origin
+/// transport and are not redirected.
 pub async fn init_core(
     config_path: String,
     pool_path: String,

@@ -6,8 +6,9 @@
 //! authentication, CORS, a concurrency gate, request deadlines and graceful
 //! shutdown.
 //!
-//! Paths are unchanged from upstream (`/api/v1/*`), so an existing client only
-//! has to swap its transport.
+//! Most paths keep the upstream `/api/v1/*` shape, but authentication, media
+//! URLs, account routes and some normalised fields still need client-side
+//! adaptation; see `docs/API.md`.
 
 pub mod admin;
 pub mod auth;

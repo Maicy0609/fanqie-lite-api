@@ -250,55 +250,51 @@ committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #5
   `lib/src/rust/` 的 FRB Dart 绑定反推，拿不到实现。
 - **上游的 Rust 测试也进了私仓**，公开 CI 只剩壳侧测试。本项目的 `tests/` 与 `testdata/`
   从此没有上游可比对，只能自证。
-- **本地副本是唯一由我们控制的一份。** `/e/0/fqapp` 已停在 `11f463a9` 并取消上游跟踪
-  （避免 `git pull` 再次删掉 `rust/`）；另打 `pin/rust-last`、`pin/prebuilt-era`、
-  `pin/old-baseline-4c7bc6d`、`pin/old-baseline-5b536cf` 四个 tag 防止 `git gc` 与上游
-  再次重写历史。其中 `4c7bc6d` 在打 tag 前**没有任何 ref 引用**，属纯悬空对象。
+- **本地副本是唯一由我们控制的一份。** 维护者本地副本已停在 `11f463a9` 并取消上游
+  跟踪（避免 `git pull` 再次删掉 `rust/`），另有四个本地 pin tag 防止 `git gc` 与上游
+  再次重写历史；这些路径与 tag 不在本仓库内，其他贡献者不能靠公开仓库复现该快照。
+  其中 `4c7bc6d` 在打 tag 前**没有任何 ref 引用**，属纯悬空对象。
 - **合规立场。** 本项目在闭源之前按 GPL-3.0 取得源码，义务独立于上游：继续公开全部源码、
   保留 `NOTICE` 与本文的 GPL-3.0 第 5(a) 条声明。相关事实、条款对照与请求见仓库根目录的
   `PROTEST-2026-12-05.md`。本项目不是该核心代码的版权人，不代任何贡献者或第三方作者
   主张权利，该文件不构成法律意见。
 
-## 2. 同步方式
+## 2. 同步方式（已冻结）
 
-上游没有提供可用的 crate 依赖（`publish = false`），因此采用**源码复制 + 差异登记**，
-不做 `git subtree`（上游仓库包含整个 Flutter 应用，subtree 会把无关内容带进来）。
+上游没有提供可用的 crate 依赖（`publish = false`），历史同步采用**源码复制 + 差异登记**。
+公开上游已删除 `rust/`，不能再通过 clone 公开仓库取得新源码；`11f463a9` 是冻结基线。
+后续协议变化只能依据真实响应、公开绑定、live probe 与维护者保存的本地快照推断，
+任何核心改动都按新偏离登记。
 
-升级上游时：
+重新生成 baseline 需要维护者本地的 `11f463a9` 快照。日常验证只依赖仓库内的
+`scripts/upstream-baseline.json` 与 `scripts/check_upstream_blobs.py`，不需要上游检出。
 
-```bash
-# 1. 取上游新版本到独立目录（不要直接覆盖）
-git clone https://github.com/ch6vip/fqapp /tmp/fqapp-new
-
-# 2. 对比差异，确认新增/变更的文件
-diff -rq /tmp/fqapp-new/rust/src crates/fqapi-core/src
-
-# 3. 逐个文件搬运，跳过本文 §3 登记的本项目改动
-# 4. 必须重新跑：cargo test（tests/ 与 testdata/ 同步更新后仍应全绿）
-```
-
-**判断搬对了的标准**：`cargo test` 全绿，且 `tests/`、`testdata/` 与上游逐字节一致。
-任何需要修改测试才能通过的情况，都说明搬错了。
+**当前判断标准**：完整门禁通过，97 个登记为 identical 的文件仍与基线一致，偏离、
+未搬运与本地独有文件均已分类。`tests/` 已包含本地独有的 gzip 签名输入测试，
+不能再要求整个 `tests/` 与上游逐字节一致。
 
 ---
 
-## 3. 相对上游的偏离（Phase 0）
+## 3. 相对上游的偏离
 
-Phase 0 的目标是"骨架，不改行为"。因此偏离只有"删掉不存在的传输层"这一类。
+本节同时记录 Phase 0 的骨架调整与后续增量偏离；§3.3 是当前登记表。
 
 ### 3.1 删除的文件
 
 | 文件 | 上游行数 | 原因 |
 |---|---:|---|
+| `src/api/mod.rs` | — | FFI 门面；baseline 中记为 not_ported。改名后的 `src/runtime/mod.rs` 记为 local_only |
 | `src/frb_generated.rs` | ~2,000 | flutter_rust_bridge 生成代码，服务端无 FFI |
 | `src/desktop_media.rs` | 481 | Windows libmpv 桌面播放器专用（`#[cfg(windows)]`） |
-| `build.rs` | 27 | 仅为 `desktop_media` 编译 C 解密核心（`cc` 构建依赖） |
+| `src/desktop_fetch.rs` | — | 桌面下载器，服务端不使用 |
+| `src/network_proxy_tests.rs` | — | 桌面代理测试，引用已删除的 FFI 门面 |
+| `build.rs` | 27 | 仅为 `desktop_media` 编译 C 解密核心（`cc` 构建依赖）；不在 baseline 文件范围内 |
 
 ### 3.2 重命名的模块
 
 | 上游 | 本项目 | 说明 |
 |---|---|---|
-| `src/api/mod.rs` | `src/runtime/mod.rs` | 模块名不再指代一个不存在的 FFI 桥。**逻辑零改动**：3 个 hunk 共 61 行差异，除日志安装门禁外全是注释 |
+| `src/api/mod.rs` | `src/runtime/mod.rs` | 模块改名，并有日志安装、`server()`、`init_core` 可见性与禁用 loopback 等登记改动，见 §3.3；不是逻辑零改动 |
 
 ### 3.3 修改的文件
 
@@ -342,8 +338,10 @@ for p in $(git -C /path/to/fqapp ls-tree -r --name-only 11f463a9 rust/src rust/t
 done
 ```
 
-基准下 **`src/` 83 个文件中 72 个逐字节一致，`tests/` 与 `testdata/` 25 个文件全部一致**
-（合计 97 个），其余分成两类。上游 `rust/src` 共 87 个 `.rs` 文件。
+当前本地 `src/` 有 85 个文件：72 个 identical、10 个 deviates、3 个 local_only。
+`tests/` 有 20 个文件：19 个 identical、1 个 local_only；`testdata/` 6 个文件全部
+identical。identical 合计 97 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
+not_ported 文件未进入本地 `src/`。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
 `11f463a9` 的 97 个一致文件，并登记 10 个偏离、5 个不搬、4 个本地独有
@@ -355,11 +353,12 @@ done
 否则这个锚点会悄悄失去意义。
 
 上游删除源码之后，这是本项目唯一剩下的外部锚点，因此不再只是手动脚本。
-需要重新生成基线时用 `python scripts/gen_upstream_baseline.py --upstream <上游 clone>`。
+需要重新生成基线时用 `python scripts/gen_upstream_baseline.py --upstream <本地 11f463a9 快照>`；公开上游已无 `rust/` 可 clone。
 基线放在 `scripts/` 而非 `docs/`，是因为 CI 的 `paths-ignore` 忽略 `docs/**` 与 `**.md`，
 而"只改基线"恰恰最该被验证。
 
-**A. 本项目的偏离（§3.3 登记，共 10 个文件）**：
+**A. 与上游同路径但内容偏离的文件（baseline 的 deviates，共 10 个），外加改名后的
+`runtime/mod.rs`（baseline 的 local_only）**：
 
 ```
 src/lib.rs            src/runtime/mod.rs     src/server.rs
@@ -380,9 +379,9 @@ src/endpoints/base.rs
 | `src/desktop_media.rs`、`src/desktop_fetch.rs` | 桌面播放器 / 下载器 |
 | `src/network_proxy_tests.rs` | 桌面代理测试，引用了 `crate::api` |
 
-第 8 批（§1.5）之后，`endpoints/{base,video,spade_vectors}.rs`、`sign/**`、`upstream/**`、
-`tests/{loopback_guard,mock_upstream_contract,upstream_retry,video_codec_gate}.rs` 与
-`tests/playback_recovery.rs` 都已与上游逐字节一致。
+第 8 批（§1.5）完成当时，`endpoints/{base,video,spade_vectors}.rs`、`sign/**`、
+`upstream/**` 及所列测试曾与上游逐字节一致；此后 `endpoints/base.rs`、
+`upstream/mod.rs` 与 `upstream/playback_routes.rs` 已成为登记偏离，以 baseline 为准。
 
 Phase 0 时 47 个源文件逐字节一致；Phase 2 之后 `server.rs` 与 `device/mod.rs` 各有一处
 小改动，降为 45 个。第 4 批之后 `video.rs`/`device/mod.rs` 的测试都移进了独立文件，
@@ -397,11 +396,16 @@ Phase 0 时 47 个源文件逐字节一致；Phase 2 之后 `server.rs` 与 `dev
 
 2026-12-05 的第五批（§1.7）没有新增偏离文件：第 9 批重打了 `device/mod.rs` 与
 `server.rs` 的既有偏离，第 10 批重打了 `endpoints/video.rs` 的 `apply_cenc_index`。
-偏离文件仍是八个。
+当时偏离文件仍是八个；随后 metrics 与技术债清理新增
+`upstream/mod.rs`、`upstream/playback_routes.rs`、`endpoints/base.rs` 三个 deviates，
+当前为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only。
 
 ---
 
 ## 4. Phase 0 验证记录
+
+> 本节是历史验证记录。后续表格中“67 条文档路径全部非 404”的说法不准确：
+> e2e 跳过 2 条已知未实现路径，只探测 65 条已实现路径。
 
 执行时间：2026-10-25
 
@@ -874,6 +878,10 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 anonymous body 的 SHA256 改变，测试立即失败 —— 证明后端确实会改变签名输入，且现在被钉住。
 这也说明换后端时"测试全绿"并不等于"行为没变"，此前正是缺这一层。
 
+> **2026-12-13 文档审计更正**：本节及前文多处把 e2e 写成“67 条文档路径全部非 404”。
+> 实际 e2e 跳过 2 条已知未实现路径，只探测 65 条已实现路径；历史表格保留当时记录，
+> 当前口径以本更正与 `docs/API.md` 为准。
+
 ---
 
 ## 5. 待办偏离（Phase 6 及以后）
@@ -888,7 +896,7 @@ anonymous body 的 SHA256 改变，测试立即失败 —— 证明后端确实�
 | 4 | 媒体代理模式（`--media-proxy`）与签名 URL + TTL | Phase 3 | **不做（重新定义）**，理由见下 |
 | 5 | `core_log` 增加 stdout 输出 | Phase 4 | **已完成**，见 §3.3 |
 | 6 | `error.rs` 增加可选 `code` 字段 | 延后 | 暂无消费方，避免加入未被使用的抽象 |
-| 7 | `video.rs::handle_pseries` 的 `eprintln!` 改为 `log::warn!` | — | **不做**：上游那样写是因为 Android 没有控制台；服务端 stderr 本来就会被采集 |
+| 7 | `video.rs::handle_pseries` 的 `eprintln!` | — | **已随上游同步消失**，当前核心无此调用 |
 | 8 | 让初始化支持不启动 loopback 适配器 | Phase 2 | **已完成**（`ListenMode::Disabled`），见 §4.3 |
 
 **为什么撤回第 1 项。** 我最初把它列为"必修"，理由是"每个请求写一次盘"。复核后这个
@@ -914,7 +922,7 @@ URL 带 HMAC 签名和 24 小时 TTL"。落地时发现两件事：
    直接丢掉这个 URL。要做得对，得同时改客户端——那不是移植期该做的事。
 
 所以采用最小方案：`/src/*` 额外接受 `?token=` 查询参数（`<img>`/`<video>` 发不了
-header），并给媒体响应加 `Referrer-Policy: no-referrer` 与 `Cache-Control: private`。
+header），并给媒体响应加 `Referrer-Policy: no-referrer` 与 `Cache-Control: private, max-age=3600`。
 代价是 token 可能出现在浏览器历史或代理日志里；这是明确的取舍，不是疏忽。
 
 **将来真需要"把媒体链接交给第三方"时**再做签名 URL，届时的前提是客户端能接受
@@ -924,9 +932,9 @@ header），并给媒体响应加 `Referrer-Policy: no-referrer` 与 `Cache-Cont
 
 - ~~`reading724_params` 的四份拷贝（`home.rs` / `comments.rs` / `audio.rs` / `book.rs`）~~
   —— 已由上游 `29ba20f` 收进 `endpoints::base`，随 2026-11-07 同步消除
-- `HOST_FQNOVEL` 与 `HOST_FQNOVELB` 值相同
-- `config.admin` 字段从未被使用
-- `filter.rs` 的空壳实现（`enabled=true` 即启动失败）
+- ~~`HOST_FQNOVEL` 与 `HOST_FQNOVELB` 值相同~~ —— 已删除后者及两个零使用 host 常量
+- ~~`config.admin` 字段从未被使用~~ —— 已删除
+- `filter.rs` 只做配置开关校验，JS 过滤能力未实现（路由启用且 `js` 非空时启动失败）
 - `version_code=66.9` 等刻意的非法值
 
 理由见 `docs/PORTING-ANALYSIS.md` §4.2 / §10：移植期混入重构，出问题时无法区分

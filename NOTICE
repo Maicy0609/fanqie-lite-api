@@ -2,7 +2,7 @@ fanqie-lite-api
 Copyright (C) 2026 fanqie-lite-api contributors
 
 本程序是自由软件：你可以依据自由软件基金会发布的 GNU 通用公共许可证
-（第 3 版或你选择的任何更新版本）的条款重新发布和/或修改它。
+第 3 版（GPL-3.0-only）的条款重新发布和/或修改它。
 
 本程序按"现状"发布，不附带任何担保，也不含适销性或特定用途适用性的
 默示担保。详见随附的 LICENSE（GNU GPL v3）全文。
@@ -12,9 +12,9 @@ Copyright (C) 2026 fanqie-lite-api contributors
 ## 上游来源
 
 本项目是 **什锦铺 / fqapp** 的衍生作品，其 Rust 核心（`crates/fqapi-core`）
-直接移植自上游，未改变业务逻辑。
+移植自上游，并有登记在案的适配与行为偏离，见 `docs/UPSTREAM.md` §3。
 
-- 上游项目：https://github.com/ch6vip/fqapp（现 `ch6vip/novel-sound`）
+- 上游项目：https://github.com/ch6vip/novel-sound（原 `ch6vip/fqapp`）
 - 上游版本：`11f463a9`（2026-12-02，1675 个提交）—— 上游最后一个含 `rust/` 源码的提交。
   此后上游删除核心源码、改为随仓分发预编译二进制，公开仓库不再有可同步的 Rust 源码。
 - 上游版权：Copyright (C) 2026 ch6vip
@@ -26,8 +26,10 @@ Copyright (C) 2026 fanqie-lite-api contributors
 
 ## 与上游的关系
 
-本项目与内容提供方（番茄小说 / 字节跳动）无任何隶属关系，不提供、不存放
-任何内容。所有内容实时来自第三方公开接口，版权归原作者所有。
+本项目与内容提供方（番茄小说 / 字节跳动）无任何隶属关系，不内置内容库。
+运行时会按请求缓存媒体与解密图片，并保存设备身份、运行时 token 和日志；
+内容版权归原作者所有，部署者应自行评估存储与分发责任。
 
-上游项目的产品边界（不持有账号、不写上游数据、不做客户端"解锁"）在本项目
-中同样适用，详见 `docs/PORTING-ANALYSIS.md` 第 1.2 节。
+本项目提供设备绑定写路由与可关闭的 account 采集路由，因此不能简单沿用上游
+"不持有账号、不写上游数据"的产品边界描述。当前行为以 `docs/API.md` 与
+`docs/OPERATIONS.md` 为准。

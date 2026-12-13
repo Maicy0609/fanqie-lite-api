@@ -45,10 +45,12 @@ python scripts/check_upstream_blobs.py
 cd clients/python && python -m unittest
 ```
 
-需要真二进制时再加：
+涉及真二进制、HTTP 外壳、部署或发布时再加 e2e；涉及 Dockerfile/compose 时再跑容器
+构建与 smoke。CI 固定包含 e2e 与 image job，本地纯文档修正可说明未跑这两项的原因。
 
 ```bash
-python clients/python/e2e.py --binary target/debug/fqapi-server.exe
+python clients/python/e2e.py --binary target/debug/fqapi-server
+# Windows: --binary target/debug/fqapi-server.exe
 ```
 
 **代码风格检查**：除 `clippy -D warnings` 外，提交前自查一遍 diff ——
@@ -93,8 +95,9 @@ python clients/python/e2e.py --binary target/debug/fqapi-server.exe
   `scripts/upstream-baseline.json` 钉住与它逐字节一致的 97 个文件；
   改动这些文件属于"引入偏离"，必须在 `docs/UPSTREAM.md` §3.3 登记。
 - **新增 `src/` / `tests/` / `testdata/` 下的文件**会被一致性检查判为"未登记"，
-  必须重新生成基线并有意识地归类：
-  `python scripts/gen_upstream_baseline.py --upstream <上游 clone>`
+  必须有意识地归类。重新生成基线需要维护者保存的本地 `11f463a9` 快照，公开上游
+  已无 `rust/` 可 clone：
+  `python scripts/gen_upstream_baseline.py --upstream <本地快照>`
 - **工具链钉在 1.100.1**，三处必须同步：`rust-toolchain.toml`、
   `Dockerfile` 的 `FROM`、`ci.yml` 的 `toolchain:` 输入
 - **`docs/UPSTREAM.md` 是偏离登记的唯一权威**；改了行为却没登记的提交视为未完成

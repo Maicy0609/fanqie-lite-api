@@ -9,22 +9,24 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
 ### Added
 
 - **管理页登录的暴力破解限速**：60 秒窗口内 5 次失败后 `/admin/login` 返回 `429` 并带
-  `Retry-After`；成功登录清空窗口，误输不会把自己锁在门外。计数按进程保存（放在
-  `AppState` 里，测试各自独立），重启即清零。
+  `Retry-After`；成功登录清空窗口。计数是全进程共享而非按 IP/账号，攻击者制造
+  5 次失败后正常运维也会暂时被锁；重启即清零。
 - **account 路由开关**：`--no-account-routes` / `FQ_ACCOUNT_ROUTES=0` 时
   `/api/v1/account/*` 直接返回 `403`，即使持有有效 token。默认开启以兼容既有部署
   （这组路由会把用户的上游 Cookie 送进本进程），启动时打印一行提示。环境变量只接受
   关闭语义：`1`/`true`/未知值都保持默认开启，避免误关。
-- **手写 `/metrics` 端点**（需 token）：Prometheus 文本格式，不引入任何依赖。提供
+- **手写 `/metrics` 端点**（默认需 token；`--anonymous-read` 时按当前鉴权逻辑免 token）：Prometheus 文本格式，不引入任何依赖。提供
   `fqapi_build_info`、`fqapi_requests_total{status}`、`fqapi_request_duration_seconds_{count,sum,max}`、
   `fqapi_devices`、`fqapi_cache_bytes` / `fqapi_cache_entries`、以及播放门的
   `fqapi_playback_door_{blocked,empty,last_success_age_seconds}{door,host}`。
-  计数器由最外层的访问日志中间件填充（含被 token 层拒绝的请求）。
+  计数器由访问日志中间件填充（含被 token 层拒绝的请求；CORS preflight 在该层外处理，不计数）。
   上游错误分类**未提供**：`endpoints/base.rs` 在边界上把 `ClientError` 压成
-  `ApiError::Internal`，按类计数需要改动与上游逐字节一致的文件；状态码计数已能看出错误总量。
+  `ApiError::Internal`，按类计数需要改核心与服务端的错误传递契约；状态码计数已能看出错误总量。
 - **媒体缓存的孤儿在途文件清扫**（`sweep_stale_cache_parts`）：LRU prune 刻意不碰在途文件
   （并发的下载拥有它们），所以崩溃或磁盘满留下的 `.part` / `.tmp` 此前永远不会被清理。
   现在启动时清扫超过 2 小时的残留；未来时间戳（时钟跳变）不动，删除失败只记日志，
@@ -42,6 +44,13 @@
   目标是线上异常时 5 分钟内把怀疑范围缩到 3 个文件以内。
 - **`rust-toolchain.toml`**：把工具链钉在 1.100.1，与 CI 和镜像一致。
 - 本文件与文末的发布检查单。
+- **`--pretty-json` / `--gzip-json`**：可选缩进 dispatch 返回的缓冲 JSON，并按
+  `Accept-Encoding` 压缩大于 256 字节的 JSON 响应。
+- **`docs/OPERATIONS.md`、`docs/DEVELOPMENT.md` 与 `clients/python/live_probe.py`**：
+  运维手册、分支/门禁/合并流程，以及手动只读的真实上游探针。
+- **文档漂移审计修正**：README、API、OPERATIONS、UPSTREAM 与历史文档改为区分当前
+  行为、历史快照和未实施方案，并补齐 account 开关、运行时 token、readiness 口径等说明；
+  代码注释、CLI help、metrics HELP 与 Python 客户端 docstring 同步修正。
 
 ### Changed
 
@@ -60,10 +69,7 @@
   `false`，在 Linux 上 `#[cfg(windows)]` 臂被裁掉后退化成 `if cond { return true; } false`，
   命中 clippy 1.100 的新 lint。改为两个平台各自的单表达式函数，行为等价。
 - **`NOTICE` 的上游基线**由 `2c53f236`（1450 提交）更正为 `11f463a9`（1675 提交）。
-- **`README` 的测试数**由 376 更正为 393 passed（2 ignored）。
-
-### Fixed
-
+- **`README` 的测试数**曾由 376 更正为 393 passed（2 ignored）；当前基线为 432 passed（2 ignored）。
 - **解密输出里残留的密文描述盒**（issue #1 的第二条）：`sinf` 被 blank 成 `free` 之后，
   `senc` / `saiz` / `saio` 仍原样留在文件里，而它们描述的是**密文**的 IV 与辅助信息偏移。
   严格解析器（mediainfo 等）会据此判定文件仍加密。现在三者同样 blank 成同尺寸的 `free`：
@@ -88,8 +94,8 @@
 
 | 项 | 结论 | 理由 |
 |---|---|---|
-| `filter.rs` 空壳 | **不改** | 它不是空壳：`filter.json` 里每条路由 `enabled:false` 只是出厂状态，代码在路由命中时会读取该开关。删掉等于移除一个按配置生效的功能 |
-| `anti_crawler` 死配置 | **不改** | `dispatch.rs` 真的用它：`enabled` 且 `redirect_url` 非空时改写上游目标。同样只是出厂关闭 |
+| `filter.rs` 空壳 | **不改** | 路由 `enabled=true` 且 `js` 非空时会因没有 JS 运行时而启动失败；JS 响应过滤能力本身未实现。保留的价值是 fail-loud 配置校验，不是已有过滤功能 |
+| `anti_crawler` 死配置 | **不改** | `dispatch.rs` 在 `enabled` 且 `redirect_url` 非空时对未知路径返回 302 重定向；它不改写上游请求目标 |
 | `config.admin` | **已删除** | 见上，从未被任何代码路径读取 |
 | `HOST_FQNOVEL` / `HOST_FQNOVELB` 重复 | **已合并** | 同值，合并后 URL 不变 |
 | 错误信封的可选 `code` | **不改** | 成功响应是上游原样的 `{code,message,data}`，服务端错误是 `{success:false,error}`。要补 `code` 得先定义它的取值语义（HTTP 状态码？上游业务码？），在没有客户端需求前不该凭空发明契约 |
@@ -100,7 +106,7 @@
   `a_second_all_empty_request_cannot_rotate_again_inside_the_cooldown` 与
   `all_cooling_doors_are_probed_until_the_last_one_recovers` 依赖「第二轮请求落在门的
   5 秒冷却窗口内」。高负载时两轮之间的间隔可能超过 5 秒，门已恢复，断言随之失败。
-  这两个文件与上游 `11f463a9` 逐字节一致，所以**不改测试**；遇到时先单独重跑确认。
+  该测试文件与上游 `11f463a9` 逐字节一致，所以**不改测试**；遇到时先单独重跑确认。
   已实测：同一份代码在空闲时连续 3 次全过，在刚跑完全量测试时偶发失败。
 
 ## [0.2.0] - 2026-11-22
@@ -142,11 +148,12 @@
 - [ ] `cargo test --workspace --locked`（当前基线 **432 passed / 2 ignored**）
 - [ ] `python scripts/check_api_doc.py`（67 路径 / 54 段 / 53 注册 api）
 - [ ] `python scripts/check_upstream_blobs.py`（与 `11f463a9` 的逐字节一致性）
-- [ ] `python clients/python/e2e.py --binary target/debug/fqapi-server.exe`
-      （注意：本机 `find_binary` 优先取 `target/release/`，必须显式传 `--binary`）
+- [ ] `python clients/python/e2e.py --binary target/debug/fqapi-server`
+      （Windows 上为 `fqapi-server.exe`；`find_binary` 优先取 `target/release/`，必须显式传 `--binary`）
 - [ ] `python scripts/check_upstream_core.py`（上游核心有没有换过二进制；手动、需网络）
 - [ ] 镜像能构建：`docker build -t fqapi-lite-api:local .`（基础镜像已钉 `rust:1.100.1-slim-bookworm`）
-- [ ] **随发布物提供源码**（GPL-3.0 §6）：Docker 镜像已 `COPY LICENSE NOTICE`；二进制发布必须在同一页附对应源码包：
+- [ ] **随发布物提供源码**（GPL-3.0 §6）：镜像内的 `LICENSE` / `NOTICE` 不等于对应源码；
+      分发镜像或二进制时必须在同一发布渠道附对应源码包或合规的源码获取方式：
       `git archive --format=tar.gz --prefix=fanqie-lite-api-<版本>/ -o fanqie-lite-api-<版本>-src.tar.gz <tag>`，
       并记录其 SHA256。维护基线 tag：`maintenance-baseline-2026-12-05`（最后一份上游源码同步完成点）。
       归档由 `.gitattributes` 钉成 LF，解压后应与仓库逐字节一致。

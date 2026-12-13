@@ -12,11 +12,12 @@
 
 ## 0. 先做三件事（比翻常量更快）
 
-1. **看 `rust.log` 的错误分类**：上游错误在 `error.rs` 里分成
-   `DeviceFailed` / `Transient` / `EmptyPlaybackBody` / `TooLarge` 等，
-   分类本身就能砍掉一半候选。
-2. **确认设备池状态**：`GET /readyz` 的 `devices` 数量、`rust.log` 里的退役记录。
-   池空或被整体退役时，任何端点都会失败，与常量无关。
+1. **看 `rust.log` 与响应形状**：`ClientError` 分类定义在
+   `src/upstream/client.rs`（`DeviceFailed` / `Transient` / `EmptyPlaybackBody` /
+   `Other`），但 `endpoints/base.rs` 会把它压成 `ApiError::Internal`；日志里是否保留
+   分类取决于具体路径。`TooLarge` 是传输层错误，最终映射为 `Other`。
+2. **确认设备池状态**：管理页的 device_id、`has_key` 与 `rust.log` 里的退役记录。
+   `/readyz` 的 `devices` 只是条目数，包含 `secret_key` 为空的条目。
 3. **跑一次离线门禁**：`cargo test --test crypto_vectors`（签名算法本身有没有被改坏）
    与 `python scripts/check_upstream_blobs.py`（有没有人偷偷改了与上游一致的文件）。
    这两项排除"我们自己改坏了"。
@@ -51,7 +52,7 @@
 | 注册身份（`version_name` / `version_code` / `manifest_version_code` / `update_version_code` / `user_agent`） | 缺省 `version_code=65132`、`version_name=6.5.1.32` | `src/config.rs` 的 `upstream` 段；缺省值见 `resolved()` |
 
 **验证**：`cargo test --test device_pool --test device_pool_encrypted --test device_pool_no_key`
-（离线）；真机注册看 `rust.log` 的四个注册请求与落盘一致性。
+（离线）；真机注册看 `rust.log` 的注册、alert、privilege、registerkey 四步与落盘一致性。
 注意注册身份现在**外置到 `config.json` 的 `upstream` 段**，先确认部署用的配置有没有覆盖它。
 
 ## 3. 正文全是密文 / 解密失败
@@ -64,7 +65,7 @@
 | 正文解密错误上抛 | `src/endpoints/content.rs` |
 
 **验证**：`cargo test --test full_content_json_snapshot`（夹具）+ `testdata/dh_content_fixture.json`。
-`chapters/batch` 现在对解密失败返回 500 而不是静默丢字段 —— 看到 500 就说明解密链真的断了。
+`chapters/batch` 的部分解密失败会返回 500；单章/full 仍有各自 fallback 与删字段语义，不能只凭状态码断定整条解密链断裂。
 
 ## 4. 播放稳定 500 / 空 body
 
@@ -96,7 +97,7 @@ V5 播放签名：
 | 门 URL | `ANONYMOUS_PLAYER_URL`、`VIDEO_TAB_PLAYER_PATH`、`VIDEO_MODEL_PLAYER_PATH` | `src/endpoints/video.rs:48-53` |
 | `FALLBACK_USER_AGENT` | `com.xs.fm/632 …` | `src/endpoints/video.rs:35` |
 
-**验证**：`cargo test --test playback_recovery --test video_codec_gate`（mock 上游，32+ 用例）。
+**验证**：`cargo test --test playback_recovery --test video_codec_gate`（mock 上游，当前共 28 个测试属性）。
 **签名输入包含 gzip 字节**：`sign/v5.rs` 对"将要发送的 gzip 字节"做哈希，
 所以 `flate2` 的后端（现在是 C zlib）属于签名输入的一部分 —— 见 `docs/UPSTREAM.md` §4.14。
 
@@ -107,31 +108,31 @@ V5 播放签名：
 
 | 候选 | 位置 |
 |---|---|
-| 主机 | `src/endpoints/base.rs:11-19`（`HOST_FQNOVEL` / `HOST_FQNOVELA` / `HOST_FQNOVELC` / `HOST_NOVEL_SNSSDK` / `HOST_READING_SNSSDK` / `HOST_FANQIENOVEL`） |
-| UA | `src/endpoints/base.rs:19-21` |
+| 主机 | `src/endpoints/base.rs:11-15`（`HOST_FQNOVEL` / `HOST_FQNOVELA` / `HOST_FQNOVELC` / `HOST_NOVEL_SNSSDK`） |
+| UA | `src/endpoints/base.rs:16-18` |
 | 搜索参数包 | `src/endpoints/search.rs:12`（`FANQIE_SEARCH_QUERY_SUFFIX`）、`:23`（`READING_SEARCH_QUERY_SUFFIX`） |
 | 书籍参数包 | `src/endpoints/book.rs:40`（`BOOK_DETAIL_LEGACY_QUERY_SUFFIX`） |
 | 目录 query 插入顺序 | `src/endpoints/book.rs` —— **顺序即签名字节**，改顺序等于改签名 |
-| 段评命名空间 | `src/endpoints/comments.rs`：`comment_source` / `comment_type` / `group_type` / `server_channel` 四元组，默认 501 / 2 / 1 |
+| 段评命名空间 | `src/endpoints/comments.rs`：`comment_source` / `comment_type` / `group_type` / `server_channel` 四元组，默认 501 / 2 / 1；`server_channel` 未传或非整数时不发送 |
 
-**已知陷阱**：`HOST_FQNOVEL` 与 `HOST_FQNOVELB` 的值完全相同
-（都是 `api5-normal-sinfonlineb`）—— 见 `docs/UPSTREAM.md` §5 的技术债登记。
+`HOST_FQNOVELB`、`HOST_READING_SNSSDK`、`HOST_FANQIENOVEL` 已删除，不要再按旧清单排查。
 
-**验证**：`python scripts/check_api_doc.py`（文档与源码的参数契约），
-再加一次 `clients/python/e2e.py` 的活体探测（每条文档路径都应非 404）。
+**验证**：`python scripts/check_api_doc.py` 做结构性文档检查，再用
+`clients/python/e2e.py --binary ...` 对 mock 上游跑真二进制；e2e 跳过 2 条已知未实现
+路径。真实上游形状用 `clients/python/live_probe.py` 手动探测。
 
 ## 6. 设备池异常（整体退役 / 反复重注册）
 
 | 候选 | 位置 |
 |---|---|
 | `registered_version_code` 版本退役 | `src/device/mod.rs`（加载时退役"用别的版本号注册的"设备；旧池该字段为空表示未知，予以保留） |
-| 401/403 退役 vs 429/5xx/传输错误重试 | `src/upstream/client.rs` |
+| 设备失败、重试、隔离与播放身份轮换 | `src/upstream/client.rs`；行为还取决于端点与是否 pin 设备 |
 | 池加密与 `pool.key` | `src/device/pool_crypto.rs`、`crates/fqapi-server/src/poolkey.rs` |
 | 代理策略（http/https/socks5/socks5h） | `src/network.rs` |
 
 **验证**：`cargo test --test device_pool --test device_pool_encrypted --test device_pool_no_key
---test upstream_retry`。`pool.key` 缺失时服务端**拒绝启动**（不是悄悄生成新密钥）——
-旧身份会永久丢失，这是刻意设计。
+--test upstream_retry`。加密池存在但完全没有密钥时服务端拒绝启动；全新数据目录会生成
+密钥，密钥值错误时旧池会被改名备份并可能以空池启动。
 
 ---
 
@@ -140,11 +141,12 @@ V5 播放签名：
 | 层 | 命令 | 能证明什么 |
 |---|---|---|
 | 签名算法 | `cargo test --test crypto_vectors` | 算法与黄金向量一致（材料被轮换时这里仍绿） |
-| 契约 | `cargo test --workspace` | 393 个用例 + mock 上游的门/重试/回退行为 |
-| 文档契约 | `python scripts/check_api_doc.py` | 文档与源码的路径、参数、注册 api 双向一致 |
+| 契约 | `cargo test --workspace --locked` | 当前基线 432 passed / 2 ignored + mock 上游的门/重试/回退行为 |
+| 文档契约 | `python scripts/check_api_doc.py` | 文档路径片段、参数名与注册关系的结构性检查；不证明默认值、响应字段或鉴权语义 |
 | 上游锚点 | `python scripts/check_upstream_blobs.py` | 与 `11f463a9` 逐字节一致的文件没被偷偷改过 |
 | 上游漂移 | `python scripts/check_upstream_core.py` | 上游预编译核心有没有被替换（手动、需网络） |
-| 活体 | `python clients/python/e2e.py --binary …` | 真实二进制 + mock 上游，每条文档路径非 404 |
+| 离线 e2e | `python clients/python/e2e.py --binary …` | 真实二进制 + mock 上游，探测 65 条已实现文档路径 |
+| 活体 | `python clients/python/live_probe.py …` | 手动只读真实上游探针，记录状态与响应形状 |
 
 **上游已无源码可对照**，所以前三层是自持的；上游侧的唯一信号是
 `check_upstream_core.py` 的二进制 blob 变化，以及公开壳 `lib/src/rust/` 的 FRB 绑定
@@ -176,7 +178,7 @@ V5 播放签名：
 4. **三层验证。** 黄金向量（`crypto_vectors`）→ mock 契约（`cargo test --workspace`）→
    live probe。三层都过才算修好；只过前两层说明线上行为没验证。
 5. **登记。** 在 `docs/UPSTREAM.md` 追加偏离与验证记录（含**行为影响**），
-   更新 `scripts/upstream-baseline.json`（`python scripts/gen_upstream_baseline.py --upstream <clone>`），
+   更新 `scripts/upstream-baseline.json`（需要维护者保存的 `11f463a9` 本地快照；公开上游已无 `rust/` 可 clone），
    并把新常量写回本文对应小节。
 
 **什么时候该放弃某条链路**：如果上游把某个端点彻底关掉（持续 403 / 业务码拒绝），

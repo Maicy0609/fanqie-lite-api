@@ -15,8 +15,9 @@ Per probe it records:
 * the latency in milliseconds;
 * the ids it resolved - public identifiers, needed to reproduce a run.
 
-It never writes a response body, the bearer token, or a query string into the
-report or the terminal.
+It never writes a response body, the bearer token, or a probe query string
+into the report or the terminal. The report does record the supplied base URL,
+so do not put credentials or a query string in `--base-url`.
 
 Usage::
 

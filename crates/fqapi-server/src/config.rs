@@ -17,18 +17,18 @@ Options:
   --data-dir <path>        Runtime data directory (default ./data)
   --listen <addr:port>     Listen address (default 127.0.0.1:18921)
   --token <token>          API token; repeatable or comma-separated
-  --anonymous-read         Let read routes through without a token
-  --max-concurrency <n>    In-flight request cap (default 60)
-  --timeout <secs>         Per-request deadline in seconds (default 60)
+  --anonymous-read         Open non-exception paths without a token (including /metrics)
+  --max-concurrency <n>    Dispatch concurrency cap; queueing is unbounded (default 60)
+  --timeout <secs>         Dispatch deadline in seconds (default 60)
   --cors-origin <origin>   Allowed CORS origin; repeatable or comma-separated
-  --upstream-origin <url>  Redirect every upstream call (offline testing)
-  --pretty-json            Indent JSON responses (debugging; changes the bytes)
-  --gzip-json              gzip JSON responses when the client accepts it
-  --no-account-routes      Refuse /api/v1/account/* with 403 (it forwards a
-                           user's upstream cookie; off by default only via this flag)
+  --upstream-origin <url>  Redirect ordinary upstream calls (offline testing; account routes excluded)
+  --pretty-json            Indent buffered dispatch JSON (debugging; changes the bytes)
+  --gzip-json              gzip JSON over 256 bytes when the client accepts it
+  --no-account-routes      Refuse /api/v1/account/* with 403 (routes are on by
+                           default and forward a user's upstream cookie)
   -h, --help               Show this help
 
-Environment (used when the matching flag is absent):
+Environment (tokens/CORS merge with flags; other values fill gaps):
   FQ_DATA_DIR  FQ_LISTEN  FQ_API_TOKENS  FQ_ANONYMOUS_READ
   FQ_MAX_CONCURRENCY  FQ_TIMEOUT_SECS  FQ_CORS_ORIGINS  FQ_UPSTREAM_ORIGIN
   FQ_PRETTY_JSON  FQ_GZIP_JSON  FQ_ACCOUNT_ROUTES
@@ -48,11 +48,12 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     /// Offline test seam, passed straight to the core. Empty in normal use.
     pub upstream_origin: String,
-    /// Indent JSON bodies. Off by default: programmatic clients may rely on
-    /// the exact bytes the upstream produced, and pretty-printing changes them.
+    /// Indent buffered dispatch JSON bodies. Off by default: programmatic
+    /// clients may rely on exact response bytes, and pretty-printing changes
+    /// them. Auth/admin/health/metrics JSON bypasses this path.
     pub pretty_json: bool,
-    /// gzip JSON responses for clients that send `Accept-Encoding`. Off by
-    /// default so the wire format matches what earlier releases sent.
+    /// gzip `application/json` responses over 256 bytes for clients that send
+    /// `Accept-Encoding`, including large admin API JSON. Off by default.
     pub gzip_json: bool,
     /// Serve `/api/v1/account/*`, which forwards a user's upstream cookie.
     /// On by default for compatibility; operators who do not need account

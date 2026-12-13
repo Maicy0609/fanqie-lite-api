@@ -1,8 +1,9 @@
 # API 参考
 
-服务端把番茄小说 / 短剧 / 漫画 / 听书 / 书旗的上游接口包装成 53 个端点、67 条路径。
-**响应是上游 JSON 原样透传**——字段名、层级、`code` 字段都不改写，服务端只做三件事：
-注入签名、解密正文、把媒体落盘成 `/src/...`。
+服务端登记了 53 个 API，本文列出 67 条路径，其中 2 条路径只有路由、没有 handler。
+多数业务响应保留上游 JSON 形状，但并非全部原样透传：服务端会注入签名、解密正文、
+归一化部分媒体/音频字段、把媒体落盘成 `/src/...`，书旗与 account 路由还会返回本地
+包装结构。客户端应以各节说明为准，不要假设所有字段都与上游逐字节一致。
 
 ## 通用约定
 
@@ -10,27 +11,37 @@
 |---|---|
 | Base URL | `http://<host>:18921`（默认只监听 127.0.0.1） |
 | 鉴权 | `Authorization: Bearer <token>` |
-| 参数 | 一律走 **query string**；POST 路由也从 query 读参数（上游如此），body 只有账号采集用 |
-| 未知参数 | 忽略。只传你需要的 |
-| 成功 | `200` + 上游 JSON。业务错误也常是 `200` + `code != 0`，要看 body |
-| 参数错误 | `400` + `{"success":false,"error":"..."}` |
-| 未鉴权 | `401` 同上信封 |
-| 路径不存在 | `404` 同上信封 |
-| 上游失败 / 解密失败 | `500` 同上信封 |
-| 超时 / 取消 | `504` / `499` |
-| 响应编码 | 默认紧凑 JSON、不压缩。`--gzip-json` 时按 `Accept-Encoding` 协商 gzip（仅 `application/json`，带 `Vary`）；`--pretty-json` 时缩进 `/api/v1/*` 的 JSON；两项都可单独开关 |
+| 参数 | 业务参数主要走 **query string**；设备绑定 POST 也从 query 读参数。account 路由只接受 JSON body 且 query 必须为空 |
+| 未知参数 | query 中通常忽略；account JSON 的未知字段会被拒绝 |
+| 请求体 | 公开服务先缓冲最多 1 MiB，超限返回 `413`；account handler 的 16 KiB 上限或 query 非空返回 `400`；admin login/token body 上限 8 KiB，超限返回 `400` |
+| 成功 | 通常 `200`。业务错误也常是 `200` + `code != 0`，要看 body |
+| 常见本地错误 | `400` 参数错误、`401` 未鉴权、`403` account 路由已关闭、`404` 路径不存在、`405` 方法错误、`413` body 过大、`416` Range 不可满足、`429` 管理页登录限速、`500` 上游/解密失败、`502` 管理页补设备或部分 account 上游失败、`503` 未就绪/缺媒体密钥、`504` dispatch 超时 |
+| 其它状态 | 媒体 Range 成功为 `206`；管理页登录/登出为 `204`；启用 `anti_crawler` 时未知路径可能 `302` 重定向 |
+| 响应编码 | 默认紧凑 JSON、不压缩。`--gzip-json` 时按 `Accept-Encoding` 压缩大于 256 字节的 `application/json`；`--pretty-json` 时缩进 dispatch 返回的缓冲 JSON。两项可单独开关 |
 
-路径里的 `{id}` 都是上游的 id（数字字符串），不是本地自增。
+核心内部取消结果是 `499`，但公开 HTTP 客户端断开连接时不会收到这个响应。路径里的
+`{id}` 都是上游 id（通常为数字字符串），不是本地自增。
+
+router 会去掉一个尾斜杠，部分 matcher 还会忽略额外尾段或回落到父 handler；这些是
+兼容行为，不是稳定契约，客户端应使用本文列出的精确路径。核心 `/health` 也可经公开
+监听器到达，但它是内部口径，探针请用 `/healthz` 与 `/readyz`。
 
 ## 鉴权例外
 
 | 路径 | 规则 |
 |---|---|
 | `/healthz`、`/readyz` | 永远开放 |
-| `/src/*` | **永远**要凭证；额外接受 `?token=<token>`（`<img>`/`<video>` 发不了 header） |
-| 其余 `/api/v1/*` | 要凭证；`--anonymous-read` 时只读路由可免 |
+| `/admin`、`/admin/` | 直接返回登录页面；`POST /admin/login` 用表单 token 换会话，`POST /admin/logout` 不要求已有会话 |
+| `/admin/api/*` | 校验管理页登录会话，不接受 API Bearer token 代替会话 |
+| `/metrics` | 默认要 token；`--anonymous-read` 时按当前实现会免 token |
+| `/src`、`/src/*` | **永远**要凭证；额外接受 `?token=<token>`（`<img>`/`<video>` 发不了 header） |
+| `/api/v1/account/*` | 永远要 token；用 `--no-account-routes` / `FQ_ACCOUNT_ROUTES=0` 关闭后返回 `403` |
+| 设备绑定写路由 | 永远要 token，且必须 POST |
+| 其余 dispatch 路径 | 默认要 token；`--anonymous-read` 时按路径放行，包括未知路径与核心 `/health`，不按方法判断只读 |
 
-`?token=` 只在 `/src/*` 生效，打 API 路由会被拒。
+`?token=` 只在 `/src/*` 生效，打 API 路由会被拒。若 `/src/*` 请求同时带了可解析
+但错误的 Bearer token，服务不会再回落到有效的 query token；畸形或非 Bearer header
+则会继续尝试 query token。
 
 ## 媒体
 
@@ -38,11 +49,13 @@
 |---|---|
 | `GET /src/{file}` | 服务端缓存并解密的媒体。支持 `Range` / `HEAD`，不可满足返回 `416` |
 
-`/api/v1/videos/{id}` 不带 `mode` 时会把整集下载并以 **CENC 密文**缓存为 `/src/{video_id}.mp4`，
-内容密钥存在同目录的 `<video_id>.mp4.key`；`/src` 服务时按 `Range` 在内存解密，磁盘上
-不出现明文视频。加密缓存缺少 sidecar key 时返回 `503`（提示重新解析来源），不会把密文
-当成功响应发出去。带 `?mode=stream` 则只返回 CDN 地址与 `key_hex`，服务端不落地。
-漫画没有透传模式，图片一律解密后以 `/src/img_{sha256}.{ext}` 提供。
+`/api/v1/videos/{id}` 不带 `mode=stream` 时会把整集下载到缓存，文件名可能是
+`/src/{video_id}.mp4`、`.m4s` 或 `.ts`。CENC 文件保持密文，内容密钥存在同名 `.key`
+sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节保存。已证明为 CENC
+但 sidecar 缺失或无效时返回 `503`；已证明为 clear 的文件不要求 sidecar。带
+`?mode=stream` 时返回 CDN 地址与 `key_hex`，服务端不落地该视频。漫画通常解密后以
+`/src/img_{sha256}.{ext}` 提供，特定 fallback 可返回远程图片 URL。媒体响应带
+`Cache-Control: private, max-age=3600`。
 
 ---
 
@@ -53,7 +66,7 @@
 | GET | `/api/v1/recommend/homepage` | — | `tab_type`(2) `tab_index` `last_tab_index` `offset` `session_id` `client_template` | 首页推荐流。`tab_index` 必须跟着 `tab_type` 走，写死 0 会拿到错误的区块 |
 | GET | `/api/v1/recommend` | — | 同上 | `homepage` 的别名 |
 | GET | `/api/v1/recommend/channels` | — | `tab_type`(16) `last_tab_type`(-1) | 频道表，`data.tab_item[]` 逐条下发 |
-| GET | `/api/v1/recommend/series-feed` | `cell_id` | `tab_type`(16) `offset` `client_req_type` `client_template` `cell_name` `cell_sub_id` `selected_items` `sub_selected_items` `filter_ids` | 短剧 feed。`cell_id` 来自首页响应 |
+| GET | `/api/v1/recommend/series-feed` | `cell_id` | `tab_type`(16) `offset` `session_id` `client_req_type`(2) `client_template`(2) `unlimited_selector_change_type`(2) `screen_width_px`(1281) `cell_name` `cell_sub_id` `selected_items` `sub_selected_items` `filter_ids` | 短剧 feed。`cell_id` 来自首页响应 |
 | GET | `/api/v1/recommend/ugc-stories` | — | `offset` `session_id` | 官方短篇故事 feed（`tab_type_new=8`）。`offset` 必须是非负整数，写错直接 400 |
 | GET | `/api/v1/series/{series_id}/related` | `series_id` | — | 相关短剧 |
 
@@ -62,7 +75,7 @@
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
 | GET | `/api/v1/search` | `query` 或 `q` | `offset` `passback` `count` `tab_type`(1) `search_type` | 综合搜索。`tab_type`：综合 1 / 小说 3 / 短剧 11 / 漫画 8 / 听书 2 |
-| GET | `/api/v1/search/fanqie` | `query` | `offset` | 换用番茄另一条搜索上游 |
+| GET | `/api/v1/search/fanqie` | `query` 或 `q` | `offset` | 换用番茄另一条搜索上游 |
 | GET | `/api/v1/search/suggest` | — | — | **未实现**：路由存在但没有注册 handler，返回 `404 unsupported api type` |
 | GET | `/api/v1/search/hot` | — | `show_type`(472) | 热搜榜（官方 472 榜单） |
 | GET | `/api/v1/search/cue` | — | `cue_type` `tab_type` `tab_name` | 搜索框轮播提示 |
@@ -97,7 +110,7 @@
 
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
-| GET | `/api/v1/chapters/{item_id}` | — | — | 单章正文，AES-128-CBC 解密，`data.content` 是明文 |
+| GET | `/api/v1/chapters/{item_id}` | — | `api_type` `book_id` | 单章正文。默认走 full 形状并解密；`api_type=batch` 走 batch，`api_type=novel` 走图文 DH，`book_id` 可帮助 full fallback |
 | GET | `/api/v1/chapters/batch` | `item_ids` | — | 批量正文，逗号分隔 |
 | GET | `/api/v1/chapters/full` | `book_id` `item_ids` | — | CM/DH 握手解密，单次最多 3000 章 |
 | GET | `/api/v1/chapters/{item_id}/novel` | — | — | 图文正文，另一组 DH |
@@ -108,8 +121,9 @@
 | GET | `/api/v1/chapters/{item_id}/timeline` | — | — | 听书字幕时间轴 |
 | GET | `/api/v1/chapters/{item_id}/timepoints` | `book_id` | `tone_id` `req_type`(3) | 听书与正文的同步映射：音频毫秒 → 段落/字符偏移 |
 
-正文有三条解密链，服务端自动选：`chapters/{id}` → 失败回落 `chapters/full` → 图文走
-`chapters/{id}/novel`。调用方不需要关心，但要知道 `full` 更慢（要握手）。
+正文有多条解密链。单章接口在特定失败且能确定 `book_id` 时会回落到 `chapters/full`，
+图文正文走 `chapters/{id}/novel` 的另一组 DH；不是所有失败都会自动跨链重试。
+`full` 需要握手，通常更慢。
 
 ## 短剧
 
@@ -126,8 +140,9 @@
 | GET | `/api/v1/series/{series_id}/hot-comments` | — | `vid` | 热评与右栏计数 |
 | GET | `/api/v1/series/{series_id}/share` | — | — | 分享 |
 
-`variants[]` 是高→低的清晰度列表，空数组表示单流（客户端应隐藏清晰度入口）。
-编码门在服务端：`bytevc2` 会被拒，所以列表里不会出现它。
+`variants[]` 是服务端排序后的清晰度列表，空数组表示单流（客户端应隐藏清晰度入口）。
+默认编码门会拒绝 `bytevc2`；只有调用方传 `transcode=1` 声明自带转码器时，列表和
+选中源才可能包含 `bytevc2`。除 `mode=stream` 外的 `mode` 值都按默认缓存路径处理。
 
 播放源由服务端在两条上游「门」之间自动选：V5 签名的 `multi_video_model/player/v1`
 为主，它返回 `200` 但 body 为空时，改用 V5 签名的 `video_tab` 回退门（同一设备身份），
@@ -138,22 +153,22 @@
 
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
-| GET | `/api/v1/comments/{comment_id}/replies` | `group_id` `book_id` | `count` `comment_source` `comment_type` `group_type` `server_channel` `item_id` `item_version` `para_index` | 回复列表。`group_id` / `book_id` 用于定位评论容器；上游按 `comment_source` / `comment_type` / `group_type`（可选 `server_channel`）四元组切分评论命名空间，默认 501 / 2 / 1，四元组错一个不报错但 `reply_list` 为空；`count` 默认 20，范围 1–50 |
+| GET | `/api/v1/comments/{comment_id}/replies` | `group_id` `book_id` | `count` `comment_source` `comment_type` `group_type` `server_channel` `item_id` `item_version` `para_index` | 回复列表。`group_id` / `book_id` 用于定位评论容器；上游按 `comment_source` / `comment_type` / `group_type`（可选 `server_channel`）四元组切分评论命名空间，默认 501 / 2 / 1，`server_channel` 未传或不是整数时不发送；四元组错一个不报错但 `reply_list` 为空；`count` 默认 20，范围 1–50 |
 | POST | `/api/v1/comments/{comment_id}/digg` | — | `series_id` | 点赞（写，需令牌） |
 | POST | `/api/v1/comments/{comment_id}/reply` | `text` `series_id` `reply_to_comment_id` | `reply_to_reply_id` `reply_to_user_id` | 回复（写，需令牌） |
 | GET | `/api/v1/comments/short-url` | `target` | — | 分享短链解析 |
 
-三条 POST 路由是**设备绑定写路由**：它们以本机的设备身份提交动作，所以即使开了
+发弹幕、发剧评、点赞、回复这四条 POST 路由是**设备绑定写路由**：它们以本机的设备身份提交动作，所以即使开了
 `--anonymous-read` 也必须带令牌。
 
 ## 漫画
 
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
-| GET | `/api/v1/manga/{item_ids}` | — | `api_type` `book_id` `show_html` | 漫画章节。返回 `images: ["/src/img_<sha256>.jpg", ...]` |
+| GET | `/api/v1/manga/{item_ids}` | — | `api_type` `book_id` `show_html` | 漫画章节。通常返回 `images: ["/src/img_<sha256>.<ext>", ...]`，fallback 可为远程 URL |
 | GET | `/api/v1/manga/videos/{pseries_id}` | — | — | 漫剧的剧集目录。返回形状与 `/books/{id}/directory` 相同（`data.item_data_list[]`）；分页参数 `offset`/`count`/`total`/`pseries_type` 上游已不再读取 |
 
-`show_html=1` 时额外返回一段可直接渲染的 `<img>` HTML。
+`show_html=1` 时返回 `{content: "<img ...>"}`，不与 `images` 同时返回。
 
 ## 听书
 
@@ -188,10 +203,10 @@
 
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
-| GET | `/api/v1/shuqi/search` | `key` | `query` `q` `keyword` | 搜索。`key` 为空时依次回落到 `query` / `q` / `keyword`；上游返回无书节点时给空数组，不报错 |
-| GET | `/api/v1/shuqi/book` | `book_id` | `bookId` `bid` `url` | 书籍详情 |
-| GET | `/api/v1/shuqi/toc` | `book_id` | `bookId` `bid` `url` | 目录。优先 H5 全量页（保留 VIP 标记），失败才用 chapterinfo 递推 |
-| GET | `/api/v1/shuqi/chapter` | `book_id` `chapter_id` | `chapterId` `cid` `url` | 正文。先试免签 CDN，失败才走加密口；整条回退链 15 秒预算 |
+| GET | `/api/v1/shuqi/search` | `key` / `query` / `q` / `keyword` 任一 | — | 搜索。按该顺序取第一个非空值；上游返回无书节点时给空数组，不报错 |
+| GET | `/api/v1/shuqi/book` | `book_id` / `bookId` / `bid` / `url` 任一 | — | 书籍详情 |
+| GET | `/api/v1/shuqi/toc` | `book_id` / `bookId` / `bid` / `url` 任一 | — | 目录。优先 H5 全量页（保留 VIP 标记），失败才用 chapterinfo 递推 |
+| GET | `/api/v1/shuqi/chapter` | 书 id 别名 + 章 id 别名 | `chapter_id` / `chapterId` / `cid` | 正文。`url=/sqch/<bookId>/<chapterId>` 只能解析章 id，仍须单独提供书 id。先试免签 CDN，失败才走加密口；整条回退链 15 秒预算 |
 
 `book_id` / `chapter_id` 的别名与内部地址等价：`url` 可以是 `/sqbook/34078`、
 `/sqtoc/34078` 或 `/sqch/<bookId>/<chapterId>`，也可以是带 `?bookId=` 的链接。
@@ -199,20 +214,36 @@
 
 ## 账号采集（默认不对外推荐）
 
-| 方法 | 路径 | 必填 | 说明 |
-|---|---|---|---|
-| POST | `/api/v1/account/fanqie/library` | body: `cookie` `resource` | 读用户番茄书架。9 个固定只读 RPC，URL/方法/路径全部白名单 |
-| POST | `/api/v1/account/fanqie/history` | body: `cookie` `offset` `last_min_read_timestamp_ms` `is_first_load` | 读阅读历史。可选 `device_id`；本端点不接受 `resource` |
+这组路由**默认开启**；不需要时应关闭，见本节末尾。
 
-凭证只允许出现在 **POST body**（≤16 KiB），不会进 URL、日志或设备池；请求不跟随重定向。
-这两个端点转发的是用户自己的账号 Cookie，务必只在自己掌控的部署里开放。
+| 方法 | 路径 | 必填 body | 说明 |
+|---|---|---|---|
+| POST | `/api/v1/account/fanqie/library` | `cookie` `resource` | 读用户番茄书架。9 个固定只读 RPC，URL/方法/路径全部白名单 |
+| POST | `/api/v1/account/fanqie/history` | `cookie` `offset` `last_min_read_timestamp_ms` `is_first_load` | 读阅读历史。可选 `device_id`；本端点不接受 `resource` |
+
+`resource` 只能是 `history`、`shelf_list`、`shelf_info`、`progress_list`、
+`progress_batch`、`folder_list`、`folder_detail`、`topping`、`tabs`。library 还接受
+可选 `device_id`、`offset`、`book_type`、`book_ids`、`folder_id`；其中
+`progress_batch` 要求非空 `book_ids`，`folder_detail` 要求 `folder_id`。响应是本地包装
+结构，含 `resource`、`device_id`、`upstream_status` 与 `payload`，不是上游 JSON 原样透传。
+library 的部分上游失败仍返回 HTTP 200，此时 `payload` 为 `null` 并带 `error`；
+客户端必须检查包装结构，不能只看 HTTP 状态。
+
+history 仍是实验性适配：`last_min_read_timestamp_ms` 虽为必填字段，当前转发上游时固定
+传 `0`，不要把它当成已生效的分页游标；网页登录态与 App 接口的兼容性也未完成真实账号验收。
+
+凭证只允许出现在 **POST body**（≤16 KiB），query 必须为空，Cookie 必须含非空的
+`sessionid` / `sessionid_ss` / `sid_tt`。请求不跟随重定向，也不因失败换设备重试。
+这两个端点默认开启并转发用户自己的账号 Cookie；不需要时用
+`--no-account-routes` 或 `FQ_ACCOUNT_ROUTES=0` 关闭，关闭后返回 `403`。
 
 ## 健康检查
 
 | 路径 | 语义 |
 |---|---|
 | `GET /healthz` | 进程活着。恒 `200`，带 `{"status":"ok","devices":N}` |
-| `GET /readyz` | 池里至少 1 个可用设备才 `200`，否则 `503 {"status":"starting","devices":0}` |
+| `GET /readyz` | 池中至少 1 个条目时 `200`，否则 `503 {"status":"starting","devices":0}` |
 
-冷启动要注册 5 个设备（每个含 2 秒停顿），约 20 秒。就绪探针请用 `/readyz`，
-存活探针用 `/healthz`——就绪失败就重启容器是错的。
+`devices` 是池中条目数，不验证 `secret_key` 是否非空，也不证明上游当前可用。冷启动会
+在后台把池补到最少 5 个条目，但 readyz 可能在第一个条目出现后就转绿。就绪探针请用
+`/readyz`，存活探针用 `/healthz`——就绪失败就重启容器是错的。

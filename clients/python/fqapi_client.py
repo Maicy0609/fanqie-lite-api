@@ -8,9 +8,10 @@ what the end-to-end test drives. Standard library only - a client that needs
     api = FqapiClient("http://127.0.0.1:18921", "your-token")
     api.search("剑来")
 
-The server passes upstream JSON through unchanged, so responses here are plain
-dicts with upstream field names. Only `data.content` (decrypted text) and media
-paths (`/src/...`) are rewritten by the server.
+Most business responses keep the upstream JSON shape, so responses here are
+plain dicts. The server still decrypts content, normalises some media/audio
+fields, rewrites media paths (`/src/...`), and wraps account/Shuqi results;
+`docs/API.md` is the contract, not this minimal client.
 """
 
 from __future__ import annotations
@@ -138,8 +139,9 @@ class FqapiClient:
 
     def video(self, video_id: str, stream: bool = True) -> Dict[str, Any]:
         """`stream=True` asks for the CDN URL plus `key_hex` and keeps nothing
-        on the server; `stream=False` makes the server cache the episode as
-        CENC ciphertext under `/src/` and decrypt it per Range when served."""
+        on the server; `stream=False` makes the server cache the episode under
+        `/src/`. CENC files stay encrypted and decrypt per Range when served;
+        clear sources are cached as their original bytes."""
         params = {"mode": "stream"} if stream else {}
         return self.request(f"/api/v1/videos/{video_id}", **params)
 

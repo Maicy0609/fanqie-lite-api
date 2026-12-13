@@ -1,12 +1,14 @@
 //! Bearer-token authentication for the public listener.
 //!
-//! Upstream's loopback adapter guards only the three device-bound write routes
-//! with a per-launch capability, because "same phone, other app" was the threat
-//! model and read routes had to stay open for external readers. On a public
-//! listener that model is backwards: whoever can reach the port can spend this
-//! host's device identities. So the default is inverted - every route needs a
-//! token, and `--anonymous-read` is the explicit opt-out for readers such as
-//! Legado book sources.
+//! Upstream's loopback adapter guards the device-bound write routes with a
+//! per-launch capability, because "same phone, other app" was the threat model
+//! and read routes had to stay open for external readers. On a public listener
+//! that model is backwards: whoever can reach the port can spend this host's
+//! device identities. So the default is inverted - dispatch routes and
+//! `/metrics` need a token, and `--anonymous-read` is the explicit opt-out for
+//! readers such as Legado book sources. That opt-out is path-based, not
+//! method-based: everything except the families below is opened, including
+//! `/metrics`, the core `/health` route and unknown paths.
 //!
 //! Three route families keep requiring a token even under `--anonymous-read`:
 //!
@@ -22,7 +24,8 @@
 //! break the existing client, which recognises media by that exact prefix
 //! (`fqapp/lib/services/episode_source_cache.dart`). The cost is that the token
 //! can appear in a browser's history or a proxy log; responses therefore carry
-//! `Referrer-Policy: no-referrer` and `Cache-Control: private`, and the query
+//! `Referrer-Policy: no-referrer` and `Cache-Control: private, max-age=3600`,
+//! and the query
 //! form is accepted for media paths only.
 
 use axum::extract::{Request, State};
@@ -54,7 +57,8 @@ pub async fn require_token(
     }
 
     if let Some(presented) = presented_token(&request, &path) {
-        // The store compares every entry in constant time.
+        // The store compares every entry without an early hit exit; entries
+        // of a different length return immediately.
         if state.tokens.contains(&presented) {
             return next.run(request).await;
         }

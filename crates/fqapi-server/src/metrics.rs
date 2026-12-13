@@ -5,11 +5,11 @@
 //! the standard one, so a scraper parses it without any crate on our side.
 //!
 //! Deliberately **not** here: upstream error classes (`DeviceFailed` /
-//! `Transient` / `EmptyPlaybackBody` / `TooLarge`). `endpoints/base.rs` flattens
-//! `ClientError` into `ApiError::Internal` at the boundary, so by the time the
-//! server sees a response the class is gone; counting it would mean
-//! instrumenting a file that is byte-identical with upstream. The status-code
-//! counters already show the error volume.
+//! `Transient` / `EmptyPlaybackBody` / `Other`; transport `TooLarge` maps to
+//! `Other`). `endpoints/base.rs` flattens `ClientError` into
+//! `ApiError::Internal` at the boundary, so by the time the server sees a
+//! response the class is gone; counting it would mean changing the core/server
+//! error contract. The status-code counters already show the error volume.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,7 +26,8 @@ use crate::http::AppState;
 /// and a scrape interval is usually far shorter than the cache changes.
 const CACHE_PROBE_TTL: Duration = Duration::from_secs(30);
 
-/// Counters filled by the access-log middleware, which sees every response.
+/// Counters filled by the access-log middleware. CORS preflights handled by
+/// outer layers do not reach it.
 pub struct Metrics {
     by_status: Mutex<BTreeMap<u16, u64>>,
     count: AtomicU64,
@@ -50,8 +51,10 @@ impl Metrics {
         }
     }
 
-    /// Records one response. Called for every request, including the ones the
-    /// token layer rejected - those are exactly the lines an operator wants.
+    /// Records one response that reached the access-log middleware, including
+    /// token-layer rejections. Duration includes queueing, body reads,
+    /// dispatch and response construction, but not streamed body transfer or
+    /// outer gzip/CORS handling.
     pub fn record(&self, status: u16, micros: u64) {
         {
             let mut map = self
@@ -105,10 +108,13 @@ fn cache_probe_slot() -> &'static Mutex<Option<(Instant, CacheStats)>> {
     SLOT.get_or_init(|| Mutex::new(None))
 }
 
-/// Size of the media cache, re-walked at most once per [`CACHE_PROBE_TTL`].
+/// Top-level regular files in the media cache directory, re-walked at most
+/// once per [`CACHE_PROBE_TTL`]. Sidecars, partials, markers and unrelated
+/// files are included. The probe slot is process-global and not keyed by
+/// directory, so a reinitialised core can briefly report the previous
+/// directory's stats.
 ///
-/// Returns `None` when the process has not initialised a cache directory (the
-/// integration tests build the core directly, without `runtime::init_core`).
+/// Returns `None` when no media cache directory is available.
 pub fn cache_stats() -> Option<CacheStats> {
     let dir = fqapi_core::runtime::media_cache_dir()?;
     let slot = cache_probe_slot();
@@ -171,16 +177,20 @@ pub fn render(
     ));
 
     if let Some(devices) = devices {
-        out.push_str("# HELP fqapi_devices Usable devices in the pool.\n");
+        out.push_str(
+            "# HELP fqapi_devices Device pool entries, including entries without a secret key.\n",
+        );
         out.push_str("# TYPE fqapi_devices gauge\n");
         out.push_str(&format!("fqapi_devices {devices}\n"));
     }
 
     if let Some(cache) = cache {
-        out.push_str("# HELP fqapi_cache_bytes Bytes stored in the media cache.\n");
+        out.push_str("# HELP fqapi_cache_bytes Bytes in top-level regular files in the media cache directory.\n");
         out.push_str("# TYPE fqapi_cache_bytes gauge\n");
         out.push_str(&format!("fqapi_cache_bytes {}\n", cache.bytes));
-        out.push_str("# HELP fqapi_cache_entries Files in the media cache.\n");
+        out.push_str(
+            "# HELP fqapi_cache_entries Top-level regular files in the media cache directory.\n",
+        );
         out.push_str("# TYPE fqapi_cache_entries gauge\n");
         out.push_str(&format!("fqapi_cache_entries {}\n", cache.entries));
     }

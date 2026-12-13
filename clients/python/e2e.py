@@ -37,7 +37,11 @@ DEVICE_COUNT = 5
 
 
 class _MockUpstream(BaseHTTPRequestHandler):
-    """Answers every upstream call with one recognisable payload."""
+    """Answers ordinary upstream calls with one recognisable payload.
+
+    Account routes use a separate fixed-origin transport and are not part of
+    this mock; the e2e server disables them.
+    """
 
     def log_message(self, *args):
         pass

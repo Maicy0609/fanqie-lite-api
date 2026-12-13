@@ -7,7 +7,8 @@
 //!
 //! Auth is a token login that mints an HttpOnly session cookie. The cookie
 //! never contains the token itself, so a leaked cookie cannot be replayed as an
-//! API credential, and sessions die with the process.
+//! API credential. Sessions are not bound to the login token, so deleting a
+//! runtime token does not revoke them; they die with the process.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -41,8 +42,9 @@ const LOGIN_WINDOW: Duration = Duration::from_secs(60);
 /// Sliding-window failure counter for `/admin/login`.
 ///
 /// A token is a bearer credential, so the login endpoint is worth brute-forcing.
-/// Five guesses a minute makes that useless without locking out an operator who
-/// mistypes twice; a successful login clears the window.
+/// The counter is process-global, not per IP or account: five failures can
+/// temporarily lock out the operator as well as an attacker. A successful
+/// login clears the window.
 ///
 /// One guard lives in `AppState`, so every harness in the tests gets its own and
 /// no test can lock another out.
@@ -301,9 +303,9 @@ fn session_cookie(request: &Request) -> Option<String> {
         .map(|(_, value)| value.to_string())
 }
 
-/// Files and bytes in the media cache. The cache is flat, so one `read_dir`
-/// is enough - no recursion, and nothing that walks a large tree on a page
-/// refresh.
+/// Top-level regular files and bytes in the cache directory, including
+/// sidecars, partials, markers and unrelated files. One flat `read_dir` is
+/// enough; nested files are not counted.
 fn cache_stats(dir: &str) -> (u64, u64) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return (0, 0);

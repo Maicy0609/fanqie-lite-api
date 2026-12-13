@@ -1,6 +1,10 @@
 # fqapp 后端逻辑分析
 
-> 分析对象：`E:\0\fqapp`（什锦铺，Flutter + Rust 混合应用，GPL-3.0，master @ `4eaeac3`，496 次提交）
+> **历史快照，不是当前实现说明。**本文分析的是上游 `4eaeac3` 时的 46 路由形态；
+> 当前接口、运维与上游基线分别以 `docs/API.md`、`docs/OPERATIONS.md`、
+> `docs/UPSTREAM.md` 为准。文中的行数、路由数、依赖与遗留问题均可能已经变化。
+
+> 分析对象：维护者当时的本地 fqapp 副本（什锦铺，Flutter + Rust 混合应用，GPL-3.0，master @ `4eaeac3`，496 次提交）
 > 文档来源：README / DEVELOPMENT（48 KB）/ WINDOWS / CONTRIBUTING / native/README / scripts/README / installer / patches / branding / tiny_aes
 > 代码来源：`rust/`（18,566 行 src，46 条路由）、`native/`（CENC 解密 C 库）、`lib/services/`（Dart 侧调用面）
 

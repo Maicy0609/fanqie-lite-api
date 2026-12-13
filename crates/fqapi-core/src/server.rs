@@ -1,11 +1,11 @@
 //! Loopback HTTP adapter.
 //!
 //! Serves `/src/*` cache resources (manga images, clear media, and
-//! CENC-encrypted videos decrypted range by range — P1-7) and the
-//! `/api/v1/*` business routes to the same dispatcher the FFI bridge uses,
-//! so there is exactly one business implementation. External readers
-//! (Legado book sources, local tooling) use this adapter; there is no
-//! built-in Web UI.
+//! CENC-encrypted videos decrypted range by range) and the `/api/v1/*`
+//! business routes through the same dispatcher as the public server, so there
+//! is exactly one business implementation. The public server disables this
+//! adapter; it remains for tests and local readers. There is no built-in Web UI
+//! here.
 //!
 //! Static file bodies are streamed from disk (with Range support) instead of
 //! being read into memory, so serving a large media file costs a bounded

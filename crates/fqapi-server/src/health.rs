@@ -3,7 +3,8 @@
 //! Both routes are answered without a token: a container or load balancer has
 //! no way to present one, and neither reveals content. They reuse the core's
 //! own `/health` route rather than reading pool state directly, so there is one
-//! definition of "how many devices are usable".
+//! definition of the pool-entry count. That count includes entries whose
+//! `secret_key` is empty, so it does not prove every entry is usable.
 
 use axum::extract::State;
 use axum::http::{header, StatusCode};
@@ -25,9 +26,9 @@ pub async fn healthz(State(state): State<AppState>) -> Response {
     }
 }
 
-/// Readiness: at least one usable device. A cold start registers the whole pool
-/// (five devices, each with a deliberate two-second pause), so this stays 503
-/// for the first ten to twenty seconds.
+/// Readiness: at least one pool entry. A cold start fills the pool to its
+/// minimum in the background, but this can turn ready after the first entry;
+/// it does not validate that entry's `secret_key`.
 pub async fn readyz(State(state): State<AppState>) -> Response {
     match device_report(&state).await {
         Some((devices, body)) if devices > 0 => {

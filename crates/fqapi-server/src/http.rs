@@ -44,13 +44,13 @@ pub struct AppState {
     /// Admin page sessions. Die with the process.
     pub sessions: crate::admin::Sessions,
     pub anonymous_read: bool,
-    /// Bounds in-flight upstream work. Queueing, not rejecting: a full pool is
-    /// a throughput problem, not a client error.
+    /// Bounds concurrent dispatch work. Queueing is unbounded and streamed
+    /// media transfer does not hold a permit.
     pub semaphore: Arc<tokio::sync::Semaphore>,
     pub timeout: Duration,
     pub cors_origins: Vec<String>,
-    /// Indent JSON bodies (`--pretty-json`). Media and admin HTML are never
-    /// reformatted: only `ResponseBody::Bytes` with a JSON content type is.
+    /// Indent buffered dispatch JSON (`--pretty-json`), including dispatch
+    /// error envelopes. Auth/admin/health/metrics JSON is not reformatted.
     pub pretty_json: bool,
     /// Compress JSON responses for clients that accept gzip (`--gzip-json`).
     pub gzip_json: bool,
@@ -88,8 +88,8 @@ impl AppState {
 /// a probe has no token, and neither route reveals content.
 pub fn router(state: AppState) -> Result<Router, String> {
     let api = Router::new()
-        // Behind the token layer on purpose: it reports pool size, door health
-        // and cache size, which is operational detail rather than content.
+        // Behind the token layer by default: it reports pool size, door health
+        // and cache size. `--anonymous-read` currently opens it as well.
         .route("/metrics", get(crate::metrics::handler))
         .fallback(dispatch_handler)
         .layer(middleware::from_fn_with_state(
@@ -113,10 +113,10 @@ pub fn router(state: AppState) -> Result<Router, String> {
         app = app.layer(cors);
     }
     if state.gzip_json {
-        // JSON only: media (`/src/*`) and the admin page stream through
-        // untouched, and gzip framing costs more than it saves below the
-        // floor. The layer is outside the handler, so the client decompresses
-        // to whatever `--pretty-json` produced.
+        // JSON only, including large admin API JSON: media, admin HTML and
+        // metrics text stream through untouched, and gzip framing costs more
+        // than it saves below the floor. The layer is outside the handler, so
+        // the client decompresses to whatever `--pretty-json` produced.
         let json_only = |_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions| {
             headers
                 .get(header::CONTENT_TYPE)
@@ -128,7 +128,10 @@ pub fn router(state: AppState) -> Result<Router, String> {
     Ok(app.with_state(state))
 }
 
-/// One line per request, on stdout, plus a row in the admin page's history.
+/// One line per request that reaches this layer, on stdout, plus a history
+/// row. CORS preflights handled outside it are not logged or counted. The
+/// measured duration includes queueing, body reads, dispatch and response
+/// construction, but not streamed body transfer or outer gzip/CORS.
 ///
 /// Deliberately not routed through `log`: the file sink rotates at 1 MiB with a
 /// single backup, so access lines would evict the diagnostics it exists to

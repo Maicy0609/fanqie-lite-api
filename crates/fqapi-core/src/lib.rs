@@ -1,8 +1,9 @@
 // fqapi_core - the Rust core for fanqie-lite-api.
 //
-// Ported from `fqapp/rust` (https://github.com/ch6vip/fqapp, GPL-3.0) at
-// commit 4eaeac3. The business modules below are carried over unchanged; see
-// docs/UPSTREAM.md for the exact deviation list. This file keeps its upstream
+// Ported from `fqapp/rust` (now ch6vip/novel-sound, GPL-3.0); the frozen
+// upstream baseline is 11f463a9. Most files are byte-identical, with the
+// registered deviations and local-only files listed in docs/UPSTREAM.md.
+// This file keeps its upstream
 // shape (`//` comments, no inner crate docs) so it stays diffable against the
 // original.
 //

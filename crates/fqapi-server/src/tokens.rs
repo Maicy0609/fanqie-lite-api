@@ -4,8 +4,9 @@
 //! Bootstrap tokens (`--token` / `FQ_API_TOKENS`) are never persisted and never
 //! removable: they are the way back in if every runtime token is revoked by
 //! mistake, and they are what the operator already has in their compose file.
-//! Runtime tokens live in `<data-dir>/tokens.json` so a restart does not log
-//! every client out.
+//! Runtime tokens live as plaintext JSON in `<data-dir>/tokens.json` so a
+//! restart does not log every client out. A corrupt file reads as an empty
+//! runtime-token list; bootstrap tokens still work.
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -42,8 +43,9 @@ impl TokenStore {
 
     /// Whether `candidate` is a live token.
     ///
-    /// Every entry is compared, and the results are OR-ed, so neither a miss
-    /// nor a hit is distinguishable from its position in the list by timing.
+    /// Every entry is compared and the results are OR-ed, so a hit's position
+    /// is not revealed by an early exit. Different-length entries return
+    /// immediately.
     pub fn contains(&self, candidate: &str) -> bool {
         if candidate.is_empty() {
             return false;
@@ -113,7 +115,9 @@ impl TokenStore {
         Ok(())
     }
 
-    /// Atomic write: a torn `tokens.json` would lock every client out.
+    /// Atomic replace of the plaintext token file. Callers mutate memory
+    /// before persisting, so a persistence error can leave in-memory state
+    /// changed until restart.
     fn persist(&self, tokens: &[String]) -> Result<(), String> {
         let body = serde_json::json!({ "tokens": tokens }).to_string();
         let tmp = self.path.with_extension("json.tmp");

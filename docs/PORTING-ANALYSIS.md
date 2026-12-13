@@ -1,17 +1,20 @@
 # 移植分析：fqapp 后端 → fanqie-lite-api
 
-> 上游：`E:\0\fqapp`（什锦铺），master @ `4eaeac3`，GPL-3.0
+> **历史方案文档。**本文保留移植时的分析与取舍，不代表当前实现；当前行为以
+> `README.md`、`docs/API.md`、`docs/OPERATIONS.md` 与 `docs/UPSTREAM.md` 为准。
+
+> 上游：维护者当时的本地 fqapp 副本（什锦铺），master @ `4eaeac3`，GPL-3.0
 > 目标：独立后端服务，前后端分离，多平台前端可复用，可接入第三方工具
 > 本文只做移植分析与接口设计，不含业务实现代码
 > 遵循 `docs/CODING.md`：最小改动、优先复用、严控依赖、尊重原项目
 
 > **进度**：Phase 0（骨架移植）✓　Phase 1（HTTP 服务壳）✓　Phase 2（数据目录与设备池）✓
 > Phase 3（媒体）✓　Phase 4（日志与部署）✓　Phase 5（接口文档、参考客户端、CI）✓
-> Phase 6（客户端双模式）✓　Phase 7（管理页）✓
+> Phase 6（客户端双模式）未实施，仍是 `docs/CLIENT-MIGRATION.md` 的方案　Phase 7（管理页）✓
 > 实际偏离与验证记录见 `docs/UPSTREAM.md`。
 >
 > **基线**：本文的路由数与上游描述是 `4eaeac3` 时的状态（46 条）。后续同步已把上游
-> 推进到 `2c53f236`，当前是 **53 个端点 / 67 条路径**，接口与参数以 `docs/API.md` 为准；
+> 推进到冻结基线 `11f463a9`，当前登记 53 个 API / 67 条文档路径，接口与参数以 `docs/API.md` 为准；
 > 分批内容与新增路由见 `docs/UPSTREAM.md` §1。
 
 ---
