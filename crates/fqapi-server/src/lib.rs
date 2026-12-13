@@ -12,6 +12,7 @@
 
 pub mod admin;
 pub mod auth;
+pub mod capabilities;
 pub mod config;
 pub mod health;
 pub mod history;

@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **插件协议阶段 0–1**：登记上游公开 Rust plugin host 的来源与借鉴边界，采用 v2 契约 + v1 字段映射的混合路线；新增 `GET /api/v1/capabilities` 机器可读能力清单与 14 类 signed 路由映射契约测试。插件运行时（阶段 2–5）留待上游生态，见 `docs/PLUGIN-PROTOCOL.md`。
+
 ### Documentation
 
 - 蒸馏上游 Git 历史残留中的后端实测契约：明确 `search/suggest` 未实现、timeline 默认参数陷阱、author bookshelf 并非作者作品、rank 真实 `cell_id_str` 与两层响应形状，并在协议画像中记录独立维护的黑盒判据。

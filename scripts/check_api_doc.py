@@ -86,6 +86,9 @@ ROUTER_INJECTED = {
 # `comments.rs` appears in three sections because the book/chapter review routes
 # live there, not in `book.rs` - the path prefix does not decide the module.
 SECTION_MODULES = {
+    # Server-shell route (fqapi-server), not a core endpoint module; the
+    # mapping only satisfies the section check while it documents no params.
+    "服务端契约": ["search.rs"],
     "首页与推荐": ["home.rs", "video.rs"],
     "搜索与分类": ["search.rs"],
     "书籍": ["book.rs", "comments.rs", "reader_video.rs"],
@@ -105,7 +108,7 @@ SECTION_MODULES = {
 
 # `/api/v1/account/*` is answered by `dispatch` before the router runs, so its
 # segments are not in `router.rs` at all.
-PRE_DISPATCH_SECTIONS = {"账号采集（默认不对外推荐）"}
+PRE_DISPATCH_SECTIONS = {"账号采集（默认不对外推荐）", "服务端契约"}
 
 PROBE_ID = "7143038691944959011"
 

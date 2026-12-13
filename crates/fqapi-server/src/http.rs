@@ -91,6 +91,7 @@ pub fn router(state: AppState) -> Result<Router, String> {
         // Behind the token layer by default: it reports pool size, door health
         // and cache size. `--anonymous-read` currently opens it as well.
         .route("/metrics", get(crate::metrics::handler))
+        .route("/api/v1/capabilities", get(crate::capabilities::handler))
         .fallback(dispatch_handler)
         .layer(middleware::from_fn_with_state(
             state.clone(),

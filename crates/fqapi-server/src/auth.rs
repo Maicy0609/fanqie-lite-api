@@ -135,6 +135,12 @@ mod tests {
     }
 
     #[test]
+    fn capabilities_follow_the_default_token_policy() {
+        assert!(needs_token("/api/v1/capabilities", false));
+        assert!(!needs_token("/api/v1/capabilities", true));
+    }
+
+    #[test]
     fn cached_media_is_never_anonymous() {
         // `/src/*` is the decrypted content, not metadata: opening it with
         // `--anonymous-read` would publish every cached episode.
