@@ -43,6 +43,14 @@ pub async fn require_token(
     next: Next,
 ) -> Response {
     let path = request.uri().path().to_string();
+    if fqapi_core::endpoints::account_write::Action::from_path(&path).is_some()
+        && !state.experimental_account_write
+    {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "experimental account write is disabled on this server",
+        );
+    }
     if path.starts_with("/api/v1/account/") && !state.account_routes {
         // These routes forward a user's upstream cookie into this process.
         // Refusing them outright is stronger than requiring a token: a caller
@@ -132,6 +140,8 @@ mod tests {
         // Account routes carry a user cookie.
         assert!(needs_token("/api/v1/account/fanqie/library", true));
         assert!(needs_token("/api/v1/account/fanqie/history", true));
+        assert!(needs_token("/api/v1/account/fanqie/shelf/add", true));
+        assert!(needs_token("/api/v1/account/fanqie/recommend", true));
     }
 
     #[test]

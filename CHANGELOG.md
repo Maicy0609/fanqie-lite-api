@@ -11,6 +11,7 @@
 
 ### Added
 
+- **实验性账号写 + Cookie 个性化推荐（默认关闭）**：`--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 开启后新增 6 条账号域路由——书架 add/delete/update（分组）、进度同步、评论发表（四元组须显式给出，无猜测默认值）、个性化首页推荐（只读，参数与 homepage 一致仅多 Cookie 头）。关时 403，`--no-account-routes` 一并关闭，`--anonymous-read` 绝不放行；参数本地严格校验超界 400 不透传，写操作本地限速防批量/高频。**真实写操作从未执行验证**，配方证据/合规要求/个性化只读验证（带 Cookie 条目 111 vs 不带 101，证据弱-中）见 `docs/ACCOUNT-WRITE-API.md`。文档路径 76 条，dispatch/endpoints-mod 等成为登记偏离（identical 89 / deviates 18 / local_only 9）。
 - **段评正文 `GET /api/v1/chapters/{item_id}/paragraphs/{para_id}/comments`**：直查官方 comment/list（group_type=15、comment_source=2、comment_type=1、server_channel=38、para_index=段落 ID），必填 `book_id`/`item_version`，分页靠 `cursor`；2026-12-13 真实验证（para 13 total=34 与 idea 计数 map 一致）。旧 `paragraphs/{n}/reviews|short-reviews` 仍回计数 map，API.md 已改对真实语义。comments.rs 由此成为登记偏离。
 - **搜索联想 `GET /api/v1/search/suggest?q=`**：冻结基线只有路由名无 handler，2026-12-13 候选试探命中上游 `GET /reading/bookapi/search/suggest/v?q=`（`predict/v` 两参数名均 500、`suggest/v?keyword=` 回 100103），现已实现，未实现路径只剩 articles。search.rs 由此成为登记偏离。
 
@@ -19,7 +20,7 @@
 
 ### Documentation
 
-- 新增 `docs/ACCOUNT-WRITE-API.md`：整理网站侧账号接口族（书架增删/分组、进度上报、划线/书签、扫码登录）的第三方公开证据、与现有只读账号域的差异及风险决策点。未实现、未实测，不代表路线图承诺。
+- 新增 `docs/ACCOUNT-WRITE-API.md`：整理网站侧账号接口族（书架增删/分组、进度上报、划线/书签、扫码登录）的第三方公开证据、与现有只读账号域的差异及风险决策点；实验性实现状态见上条。
 
 - 蒸馏上游 Git 历史残留中的后端实测契约：明确 `search/suggest` 未实现、timeline 默认参数陷阱、author bookshelf 并非作者作品、rank 真实 `cell_id_str` 与两层响应形状，并在协议画像中记录独立维护的黑盒判据。
 

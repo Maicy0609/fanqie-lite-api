@@ -147,7 +147,11 @@ fn seed_pool(dir: &Path, count: usize) {
     .expect("write pool");
 }
 
-async fn build_core(dir: &Path, upstream_origin: &str) -> Arc<Server> {
+async fn build_core_experimental(
+    dir: &Path,
+    upstream_origin: &str,
+    experimental_account_write: bool,
+) -> Arc<Server> {
     let config_path = dir.join("config.json");
     std::fs::write(&config_path, r#"{"algorithm_type":"8404","port":0}"#).expect("config");
     let core_config = CoreConfig::load(config_path.to_str().expect("utf-8 path")).expect("load");
@@ -165,6 +169,9 @@ async fn build_core(dir: &Path, upstream_origin: &str) -> Arc<Server> {
         cfg: Arc::new(core_config),
         src_dir: dir.join("src").to_string_lossy().into_owned(),
         filters: Arc::new(filters),
+        experimental_account_write: std::sync::atomic::AtomicBool::new(experimental_account_write),
+        account_write_pacing_ms: 1000,
+        account_origin_override: None,
     });
     Arc::new(Server::new(ctx))
 }
@@ -217,11 +224,39 @@ async fn start_with(
     gzip_json: bool,
     account_routes: bool,
 ) -> Harness {
+    start_full(
+        token,
+        anonymous_read,
+        devices,
+        pretty_json,
+        gzip_json,
+        account_routes,
+        false,
+    )
+    .await
+}
+
+/// Harness with the experimental account-write switch on in both the
+/// server config and the core ctx (mirrors main.rs wiring).
+async fn start_experimental(token: &str, anonymous_read: bool, account_routes: bool) -> Harness {
+    start_full(token, anonymous_read, 5, false, false, account_routes, true).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn start_full(
+    token: &str,
+    anonymous_read: bool,
+    devices: usize,
+    pretty_json: bool,
+    gzip_json: bool,
+    account_routes: bool,
+    experimental_account_write: bool,
+) -> Harness {
     install_crypto_provider();
     let dir = temp_dir(if anonymous_read { "anon" } else { "auth" });
     seed_pool(&dir, devices);
     let (origin, upstream) = mock_upstream().await;
-    let server = build_core(&dir, &origin).await;
+    let server = build_core_experimental(&dir, &origin, experimental_account_write).await;
 
     let cfg = Config {
         data_dir: dir.clone(),
@@ -235,6 +270,7 @@ async fn start_with(
         pretty_json,
         gzip_json,
         account_routes,
+        experimental_account_write,
     };
     let app = router(AppState::from_config(server, &cfg)).expect("router");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -967,4 +1003,92 @@ async fn account_routes_are_not_refused_when_enabled() {
         403,
         "the default must stay backward compatible"
     );
+}
+
+#[tokio::test]
+async fn experimental_account_write_is_403_when_switch_off() {
+    // Default harness: experimental_account_write=false in config and core.
+    let h = start("secret", false, 5).await;
+    for path in [
+        "/api/v1/account/fanqie/shelf/add",
+        "/api/v1/account/fanqie/progress/update",
+        "/api/v1/account/fanqie/comments/add",
+        "/api/v1/account/fanqie/recommend",
+    ] {
+        let response = client()
+            .post(h.url(path))
+            .bearer_auth("secret")
+            .header("content-type", "application/json")
+            .body(r#"{"cookie":"sessionid=fake","book_id":"1"}"#)
+            .send()
+            .await
+            .expect("post");
+        assert_eq!(response.status(), 403, "{path} must be 403 by default");
+    }
+}
+
+#[tokio::test]
+async fn anonymous_read_never_opens_experimental_account_write() {
+    let h = start("secret", true, 5).await;
+    let response = client()
+        .post(h.url("/api/v1/account/fanqie/shelf/add"))
+        .header("content-type", "application/json")
+        .body(r#"{"cookie":"sessionid=fake","book_id":"1"}"#)
+        .send()
+        .await
+        .expect("post");
+    // Switch off: refused with 403 before token check (same order as the
+    // account-routes family). With the switch on, needs_token() still
+    // requires a token for /api/v1/account/* under anonymous-read
+    // (pinned by auth unit tests).
+    assert_eq!(
+        response.status(),
+        403,
+        "anonymous-read must not open account writes"
+    );
+}
+
+#[tokio::test]
+async fn no_account_routes_also_closes_experimental_writes() {
+    let h = start_with("secret", false, 5, false, false, false).await;
+    let response = client()
+        .post(h.url("/api/v1/account/fanqie/shelf/delete"))
+        .bearer_auth("secret")
+        .header("content-type", "application/json")
+        .body(r#"{"cookie":"sessionid=fake","book_id":"1"}"#)
+        .send()
+        .await
+        .expect("post");
+    assert_eq!(response.status(), 403);
+}
+
+#[tokio::test]
+async fn experimental_on_but_no_account_routes_is_still_403() {
+    // Switch on in config+core, account family off: the family kill
+    // switch wins even for a valid token holder.
+    let h = start_experimental("secret", false, false).await;
+    let response = client()
+        .post(h.url("/api/v1/account/fanqie/shelf/add"))
+        .bearer_auth("secret")
+        .header("content-type", "application/json")
+        .body(r#"{"cookie":"sessionid=fake","book_id":"1"}"#)
+        .send()
+        .await
+        .expect("post");
+    assert_eq!(response.status(), 403);
+}
+
+#[tokio::test]
+async fn experimental_on_anonymous_read_without_token_is_401() {
+    // Switch on + anonymous-read: account routes still require a token,
+    // so an unauthenticated caller gets 401 (not the switch-off 403).
+    let h = start_experimental("secret", true, true).await;
+    let response = client()
+        .post(h.url("/api/v1/account/fanqie/shelf/add"))
+        .header("content-type", "application/json")
+        .body(r#"{"cookie":"sessionid=fake","book_id":"1"}"#)
+        .send()
+        .await
+        .expect("post");
+    assert_eq!(response.status(), 401);
 }

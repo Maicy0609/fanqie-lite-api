@@ -234,6 +234,9 @@ pub async fn init_core(
         cfg: cfg.clone(),
         src_dir: src_dir.to_string_lossy().into_owned(),
         filters,
+        experimental_account_write: std::sync::atomic::AtomicBool::new(false),
+        account_write_pacing_ms: 1000,
+        account_origin_override: None,
     });
     let server = Arc::new(Server::new(ctx));
 

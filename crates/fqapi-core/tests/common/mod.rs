@@ -123,6 +123,7 @@ pub async fn build_server_with_config(
             .expect("pool"),
         None => DevicePool::new(&pool_path).await.expect("pool"),
     };
+    let mock_origin_for_account = mock_origin.clone();
     let signer = Manager::new();
     let up = match mock_origin {
         Some(origin) => {
@@ -141,6 +142,9 @@ pub async fn build_server_with_config(
         cfg: Arc::new(cfg),
         src_dir: root.join("src").to_string_lossy().into_owned(),
         filters,
+        experimental_account_write: std::sync::atomic::AtomicBool::new(false),
+        account_write_pacing_ms: 0, // contract tests disable pacing
+        account_origin_override: mock_origin_for_account,
     })))
 }
 

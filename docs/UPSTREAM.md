@@ -269,7 +269,7 @@ committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #5
 重新生成 baseline 需要维护者本地的 `11f463a9` 快照。日常验证只依赖仓库内的
 `scripts/upstream-baseline.json` 与 `scripts/check_upstream_blobs.py`，不需要上游检出。
 
-**当前判断标准**：完整门禁通过，94 个登记为 identical 的文件仍与基线一致，偏离、
+**当前判断标准**：完整门禁通过，89 个登记为 identical 的文件仍与基线一致，偏离、
 未搬运与本地独有文件均已分类。`tests/` 已包含本地独有的 gzip 签名输入测试，
 不能再要求整个 `tests/` 与上游逐字节一致。
 
@@ -325,6 +325,12 @@ committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #5
 | 独立维护 | `src/endpoints/comments.rs`、`src/endpoints/router.rs` | 新增段评正文 `paragraph_reviews` handler 与 `paragraphs/{para_id}/comments` 路由：直查 comment/list（group_type=15、comment_source=2、comment_type=1、server_channel=38、para_index=段落 ID，2026-12-13 真实验证 total 与 idea 计数一致）；旧 reviews/short-reviews 计数 map 不变。契约测试为本地独有 `tests/paragraph_reviews_contract.rs` | **有**：新增段评正文路由 |
 | 独立维护 | `src/endpoints/search.rs` | 新增 `search_predict` handler：上游 `GET /reading/bookapi/search/suggest/v?q=`（2026-12-13 候选试探命中，`predict/v` 均 500、`keyword` 参数名回 100103）；契约测试为本地独有 `tests/search_suggest_contract.rs` | **有**：`search/suggest` 由未实现变为可用 |
 | 独立维护 | `src/endpoints/router.rs` | `match_series` 新增保留段 `batch` → `series_batch`（批量剧集详情，转发官方 `multi_video_detail`）；此前 `series/batch` 被吞成 `series_id=batch` 落单条详情，上游回 100001。路由契约测试为本地独有 `tests/series_batch_contract.rs`（含 mock 上游钉住 POST 路径/body） | **有**：新增 `GET /api/v1/series/batch`；`series/{id}` 及子路由不变 |
+| 独立维护 | `src/dispatch.rs` | 实验性账号写（2026-12-18）：dispatch 新增账号实验路径分发（`account_write::Action::from_path` 命中后转 `account_write::handle`），与既有 account library/history 特殊路径并列；开关关时 handler 回 403。handler 本体为本地独有 `src/endpoints/account_write.rs`，契约测试为本地独有 `tests/account_write_contract.rs` | **有**：新增 6 条默认关闭的实验性账号路由（书架增删/分组、进度同步、评论发表、Cookie 个性化推荐） |
+| 独立维护 | `src/endpoints/mod.rs` | 实验性账号写：`Ctx` 新增 `experimental_account_write: AtomicBool` 与 `account_write_pacing_ms: u64` 字段，注册 `account_write` 模块 | 无（字段默认关/1000ms；开关由 fqapi-server 显式打开才生效） |
+| 独立维护 | `src/endpoints/shuqi/tests.rs` | 实验性账号写连带：测试构造 `Ctx` 时补 `experimental_account_write` / `account_write_pacing_ms` 字段 | 无（仅测试构造补字段） |
+| 独立维护 | `src/endpoints/video/unsigned_get_cap.rs` | 实验性账号写连带：测试构造 `Ctx` 时补 `experimental_account_write` / `account_write_pacing_ms` 字段 | 无（仅测试构造补字段） |
+| 独立维护 | `tests/common/mod.rs` | 实验性账号写连带：契约测试脚手架构造 `Ctx` 时补实验开关字段（默认关）与 `account_write_pacing_ms: 0`（契约测试关限速） | 无（仅测试脚手架补字段） |
+| 独立维护 | `src/runtime/mod.rs` | 实验性账号写连带：构造 `Ctx` 时补 `experimental_account_write`（默认关）与 `account_write_pacing_ms: 1000` 字段；fqapi-server 按 `--experimental-account-write` 置位 | 无（默认关；显式开启才放行实验路由） |
 
 ### 3.4 与上游一致的源文件（逐字节一致）
 
@@ -342,14 +348,14 @@ for p in $(git -C /path/to/fqapp ls-tree -r --name-only 11f463a9 rust/src rust/t
 done
 ```
 
-当前本地 `src/` 有 85 个文件：69 个 identical、13 个 deviates、3 个 local_only。
-`tests/` 有 23 个文件：19 个 identical、4 个 local_only；`testdata/` 6 个文件全部
-identical。identical 合计 94 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
+当前本地 `src/` 有 86 个文件：65 个 identical、17 个 deviates、4 个 local_only。
+`tests/` 有 24 个文件：18 个 identical、1 个 deviates、5 个 local_only；`testdata/` 6 个文件全部
+identical。identical 合计 89 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
 not_ported 文件未进入本地 `src/`。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
-`11f463a9` 的 94 个一致文件，并登记 13 个偏离、5 个不搬、7 个本地独有
-（`src/runtime/mod.rs`、`tests/gzip_signature_input.rs`、`tests/series_batch_contract.rs`、`tests/paragraph_reviews_contract.rs`、`tests/search_suggest_contract.rs`、`src/endpoints/video/{cache_sweep,cenc_sample_entry}.rs`）；
+`11f463a9` 的 89 个一致文件，并登记 18 个偏离、5 个不搬、9 个本地独有
+（`src/runtime/mod.rs`、`src/endpoints/account_write.rs`、`tests/account_write_contract.rs`、`tests/gzip_signature_input.rs`、`tests/series_batch_contract.rs`、`tests/paragraph_reviews_contract.rs`、`tests/search_suggest_contract.rs`、`src/endpoints/video/{cache_sweep,cenc_sample_entry}.rs`）；
 `scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
 在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
 应一致的文件被改动或消失、不搬清单里的文件出现、登记的偏离消失、以及
@@ -361,7 +367,7 @@ not_ported 文件未进入本地 `src/`。
 基线放在 `scripts/` 而非 `docs/`，是因为 CI 的 `paths-ignore` 忽略 `docs/**` 与 `**.md`，
 而"只改基线"恰恰最该被验证。
 
-**A. 与上游同路径但内容偏离的文件（baseline 的 deviates，共 13 个），外加改名后的
+**A. 与上游同路径但内容偏离的文件（baseline 的 deviates，共 18 个），外加改名后的
 `runtime/mod.rs`（baseline 的 local_only）**：
 
 ```
@@ -372,7 +378,14 @@ src/upstream/mod.rs    src/upstream/playback_routes.rs
 src/endpoints/base.rs  src/endpoints/router.rs
 src/endpoints/comments.rs
 src/endpoints/search.rs
+src/dispatch.rs        src/endpoints/mod.rs
+src/endpoints/shuqi/tests.rs
+src/endpoints/video/unsigned_get_cap.rs
+tests/common/mod.rs
 ```
+
+（2026-12-18 实验性账号写新增偏离：`dispatch.rs` 路由实验性账号路径、
+`endpoints/mod.rs` 的 Ctx 新增实验开关/限速字段，后三者仅 Ctx 构造补字段。）
 
 （`runtime/mod.rs` 在上游叫 `api/mod.rs`，所以它不出现在逐字节比对的 DIFF 里，
 但比对时按 §3.2 的模块名换算；`network.rs` 的偏离只有一行 `#[allow(dead_code)]`。）
@@ -404,7 +417,7 @@ Phase 0 时 47 个源文件逐字节一致；Phase 2 之后 `server.rs` 与 `dev
 `server.rs` 的既有偏离，第 10 批重打了 `endpoints/video.rs` 的 `apply_cenc_index`。
 当时偏离文件仍是八个；随后 metrics 与技术债清理新增
 `upstream/mod.rs`、`upstream/playback_routes.rs`、`endpoints/base.rs` 三个 deviates，
-当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，当前 identical 94 / deviates 13 / local_only 7。
+当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后实验性账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，当前 identical 89 / deviates 18 / local_only 9。
 
 ---
 

@@ -1,6 +1,6 @@
 # API 参考
 
-服务端登记了 56 个 API，本文列出 70 条路径，其中 1 条只有路由、没有 handler，1 条服务端契约路径由 HTTP 外壳直接回答。
+服务端登记了 56 个 API，本文列出 76 条路径，其中 1 条只有路由、没有 handler，1 条服务端契约路径由 HTTP 外壳直接回答。
 多数业务响应保留上游 JSON 形状，但并非全部原样透传：服务端会注入签名、解密正文、
 归一化部分媒体/音频字段、把媒体落盘成 `/src/...`，书旗与 account 路由还会返回本地
 包装结构。客户端应以各节说明为准，不要假设所有字段都与上游逐字节一致。
@@ -15,7 +15,7 @@
 | 未知参数 | query 中通常忽略；account JSON 的未知字段会被拒绝 |
 | 请求体 | 公开服务先缓冲最多 1 MiB，超限返回 `413`；account handler 的 16 KiB 上限或 query 非空返回 `400`；admin login/token body 上限 8 KiB，超限返回 `400` |
 | 成功 | 通常 `200`。业务错误也常是 `200` + `code != 0`，要看 body |
-| 常见本地错误 | `400` 参数错误、`401` 未鉴权、`403` account 路由已关闭、`404` 路径不存在、`405` 方法错误、`413` body 过大、`416` Range 不可满足、`429` 管理页登录限速、`500` 上游/解密失败、`502` 管理页补设备或部分 account 上游失败、`503` 未就绪/缺媒体密钥、`504` dispatch 超时 |
+| 常见本地错误 | `400` 参数错误、`401` 未鉴权、`403` account 路由已关闭、`404` 路径不存在、`405` 方法错误、`413` body 过大、`416` Range 不可满足、`429` 管理页登录限速/实验性账号写限速、`500` 上游/解密失败、`502` 管理页补设备或部分 account 上游失败、`503` 未就绪/缺媒体密钥、`504` dispatch 超时 |
 | 其它状态 | 媒体 Range 成功为 `206`；管理页登录/登出为 `204`；启用 `anti_crawler` 时未知路径可能 `302` 重定向 |
 | 响应编码 | 默认紧凑 JSON、不压缩。`--gzip-json` 时按 `Accept-Encoding` 压缩大于 256 字节的 `application/json`；`--pretty-json` 时缩进 dispatch 返回的缓冲 JSON。两项可单独开关 |
 
@@ -36,6 +36,7 @@ router 会去掉一个尾斜杠，部分 matcher 还会忽略额外尾段或回�
 | `/metrics` | 默认要 token；`--anonymous-read` 时按当前实现会免 token |
 | `/src`、`/src/*` | **永远**要凭证；额外接受 `?token=<token>`（`<img>`/`<video>` 发不了 header） |
 | `/api/v1/account/*` | 永远要 token；用 `--no-account-routes` / `FQ_ACCOUNT_ROUTES=0` 关闭后返回 `403` |
+| 实验性账号写/个性化推荐（见账号节） | **默认关闭**，关时 `403`；`--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 开启；`--anonymous-read` 绝不放行，`--no-account-routes` 一并关闭 |
 | 设备绑定写路由 | 永远要 token，且必须 POST |
 | 其余 dispatch 路径 | 默认要 token；`--anonymous-read` 时按路径放行，包括未知路径与核心 `/health`，不按方法判断只读 |
 
@@ -228,6 +229,12 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 |---|---|---|---|
 | POST | `/api/v1/account/fanqie/library` | `cookie` `resource` | 读用户番茄书架。9 个固定只读 RPC，URL/方法/路径全部白名单 |
 | POST | `/api/v1/account/fanqie/history` | `cookie` `offset` `last_min_read_timestamp_ms` `is_first_load` | 读阅读历史。可选 `device_id`；本端点不接受 `resource` |
+| POST | `/api/v1/account/fanqie/shelf/add` | `cookie` `book_id` | **实验性、默认关闭、会改账号状态**：加入书架（网站侧配方，未真实执行验证） |
+| POST | `/api/v1/account/fanqie/shelf/delete` | `cookie` `book_id` | **实验性、默认关闭、会改账号状态**：移出书架（网站侧配方，未真实执行验证） |
+| POST | `/api/v1/account/fanqie/shelf/update` | `cookie` `book_id` | **实验性、默认关闭、会改账号状态**：书架分组移动，另需 `group_id` 或 `group_name` 之一（未真实执行验证） |
+| POST | `/api/v1/account/fanqie/progress/update` | `cookie` `book_id` `item_id` `index` | **实验性、默认关闭、会改账号状态**：同步阅读进度，时间戳服务端生成（未真实执行验证） |
+| POST | `/api/v1/account/fanqie/comments/add` | `cookie` `book_id` `text` `group_type` `data_type` `commit_source` | **实验性、默认关闭、会改账号状态**：发表评论。四元组须调用方显式给出（书评/章评配方无静态证据，不设猜测默认值）；可选 `item_id`（章评 group）、`comment_type` |
+| POST | `/api/v1/account/fanqie/recommend` | `cookie` | **实验性、默认关闭、只读**：Cookie 个性化首页推荐（参数与 homepage handler 一致，仅多 Cookie 头）；可选 `tab_type`/`tab_index`/`offset`，超界本地拒绝 |
 
 `resource` 只能是 `history`、`shelf_list`、`shelf_info`、`progress_list`、
 `progress_batch`、`folder_list`、`folder_detail`、`topping`、`tabs`。library 还接受
@@ -244,6 +251,18 @@ history 仍是实验性适配：`last_min_read_timestamp_ms` 虽为必填字段�
 `sessionid` / `sessionid_ss` / `sid_tt`。请求不跟随重定向，也不因失败换设备重试。
 这两个端点默认开启并转发用户自己的账号 Cookie；不需要时用
 `--no-account-routes` 或 `FQ_ACCOUNT_ROUTES=0` 关闭，关闭后返回 `403`。
+
+实验性六条（书架增删/分组、进度、评论、个性化推荐）**默认关闭**，须显式
+`--experimental-account-write` 或 `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1`；关时返回 `403`，
+`--no-account-routes` 一并关闭，`--anonymous-read` 绝不放行。网站侧写要求 Cookie 含
+`passport_csrf_token`（提取进 `x-secsdk-csrf-token` 头），缺失本地 `400` 不照发。
+**合规要求**：所有参数本地严格校验（id 纯数字且有界、`index` ≤10000、评论文本
+≤500 字、推荐 `tab_type` 只接受官方值、时间戳服务端生成当前时间），超界本地 `400`
+绝不透传上游；账号操作本地真串行（互斥覆盖上游调用，带 Cookie 的推荐只读
+同等）且两次至少间隔 1 秒，超限 `429`，禁止批量/高频，调用方还应串行并留足
+间隔。真实写操作从未在本项目执行验证，配方证据与风险见
+`docs/ACCOUNT-WRITE-API.md`。响应包装含 `action`、`experimental: true`、
+`upstream_status`、`payload`；上游失败时 `payload` 为 `null` 并带 `error`。
 
 ## 健康检查
 

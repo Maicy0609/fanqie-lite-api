@@ -6,6 +6,7 @@
 
 pub mod account_history;
 pub mod account_library;
+pub mod account_write;
 pub mod audio;
 pub mod audio_text;
 pub mod author;
@@ -121,6 +122,14 @@ pub struct Ctx {
     pub cfg: Arc<Config>,
     pub src_dir: String,
     pub filters: Arc<FilterManager>,
+    /// Experimental account writes + cookie recommendation. Default off;
+    /// the public server flips it only via `--experimental-account-write`.
+    pub experimental_account_write: std::sync::atomic::AtomicBool,
+    /// Minimum gap between experimental account writes (ms); tests set 0.
+    pub account_write_pacing_ms: u64,
+    /// Offline test seam for the experimental account routes only (mock
+    /// upstream origin). Existing account reads stay fixed-origin.
+    pub account_origin_override: Option<String>,
 }
 
 pub type Handler = for<'a> fn(&'a Ctx, &'a Params) -> BoxFuture<'a, ApiResult<Value>>;

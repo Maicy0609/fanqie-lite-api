@@ -86,12 +86,13 @@ data/
 | `--pretty-json` | 关 | 缩进 dispatch 返回的缓冲 JSON（调试用；会改变响应字节） |
 | `--gzip-json` | 关 | 按 `Accept-Encoding` 对大于 256 字节的 JSON 响应 gzip 压缩 |
 | `--no-account-routes` | 关（即 account 路由默认开启） | 关闭 `/api/v1/account/*`，关闭后返回 403 |
+| `--experimental-account-write` | 关 | **实验性**：开启账号写（书架增删/分组、进度、评论）与 Cookie 个性化推荐 6 条路由，会改账号状态、真实写未验证；`FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 等效，`--no-account-routes` 一并关闭 |
 
 对应环境变量为 `FQ_DATA_DIR`、`FQ_LISTEN`、`FQ_API_TOKENS`、`FQ_ANONYMOUS_READ`、
 `FQ_MAX_CONCURRENCY`、`FQ_TIMEOUT_SECS`、`FQ_CORS_ORIGINS`、`FQ_UPSTREAM_ORIGIN`、
-`FQ_PRETTY_JSON`、`FQ_GZIP_JSON`、`FQ_ACCOUNT_ROUTES`；`FQ_POOL_KEY` 单独注入池密钥。
+`FQ_PRETTY_JSON`、`FQ_GZIP_JSON`、`FQ_ACCOUNT_ROUTES`、`FQ_EXPERIMENTAL_ACCOUNT_WRITE`；`FQ_POOL_KEY` 单独注入池密钥。
 token 与 CORS 环境变量会与命令行值合并，不是二选一。布尔环境变量中，
-`FQ_ANONYMOUS_READ`、`FQ_PRETTY_JSON`、`FQ_GZIP_JSON` 仅 `1` / `true` 表示开启；
+`FQ_ANONYMOUS_READ`、`FQ_PRETTY_JSON`、`FQ_GZIP_JSON`、`FQ_EXPERIMENTAL_ACCOUNT_WRITE` 仅 `1` / `true` 表示开启；
 `FQ_ACCOUNT_ROUTES` 只能关闭，仅 `0` / `false` / `no` / `off` 生效，未知值保持默认开启。
 
 ### 鉴权
@@ -227,7 +228,7 @@ dispatch 与响应对象构造，不含流式媒体传输和外层 gzip/CORS 处
 crates/fqapi-core/     # 从 fqapp/rust 移植的核心（偏离见 docs/UPSTREAM.md §3）
   src/runtime/         # 进程级状态：init / shutdown / 取消 / 超时
   src/dispatch.rs      # 唯一分发器（Request -> Response，HTTP 形状）
-  src/endpoints/       # 56 个已注册 API / 70 条文档路径（含书旗 4 条、1 条未实现路径）
+  src/endpoints/       # 56 个已注册 API / 76 条文档路径（含书旗 4 条、1 条未实现路径）
   src/sign/            # x-argus / x-ladon / x-gorgon / simon / sm3 / 短剧 V5
   src/device/          # 设备池 + 四步注册 + 池文件加密
   src/upstream/        # 带签名的 HTTP、设备轮换、CM/DH 握手、播放门与预算
@@ -264,7 +265,7 @@ docs/
 ## 客户端
 
 `clients/python/` 是一个纯标准库的参考实现和端到端测试驱动器；它只覆盖常用子集，
-不是 70 条路径的完整客户端，接口契约以 `docs/API.md` 为准：
+不是 76 条路径的完整客户端，接口契约以 `docs/API.md` 为准：
 
 ```bash
 export FQ_API_TOKEN=your-token
@@ -288,7 +289,7 @@ api.media_url("/src/img_abc.jpg")   # 自动带上 ?token=
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked             # 当前基线 452 passed（2 ignored）
+cargo test --workspace --locked             # 当前基线 464 passed（2 ignored）
 python scripts/check_api_doc.py
 python scripts/check_upstream_blobs.py
 cd clients/python && python -m unittest
@@ -298,7 +299,7 @@ python clients/python/e2e.py --binary target/debug/fqapi-server
 
 `check_api_doc.py` 是结构性检查：核对文档路径片段、参数名、注册关系和少数必填项，
 不证明默认值、枚举、响应字段、状态码或鉴权语义全部正确。加
-`--base-url http://127.0.0.1:18921 --token <token>` 会探测 69 条已实现文档路径是否
+`--base-url http://127.0.0.1:18921 --token <token>` 会探测 75 条已实现文档路径是否
 返回 404，跳过 1 条已知未实现路径。
 
 CI（`.github/workflows/ci.yml`）跑五道门槛：fmt+clippy、cargo test、API 文档契约+

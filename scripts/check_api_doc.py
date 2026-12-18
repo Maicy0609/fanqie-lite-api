@@ -69,6 +69,24 @@ ROUTE_REQUIRED = {
         "item_version",
     },
     ("GET", "/api/v1/search/suggest"): {"q"},
+    ("POST", "/api/v1/account/fanqie/shelf/add"): {"cookie", "book_id"},
+    ("POST", "/api/v1/account/fanqie/shelf/delete"): {"cookie", "book_id"},
+    ("POST", "/api/v1/account/fanqie/shelf/update"): {"cookie", "book_id"},
+    ("POST", "/api/v1/account/fanqie/progress/update"): {
+        "cookie",
+        "book_id",
+        "item_id",
+        "index",
+    },
+    ("POST", "/api/v1/account/fanqie/comments/add"): {
+        "cookie",
+        "book_id",
+        "text",
+        "group_type",
+        "data_type",
+        "commit_source",
+    },
+    ("POST", "/api/v1/account/fanqie/recommend"): {"cookie"},
     ("POST", "/api/v1/account/fanqie/history"): {
         "cookie",
         "offset",
@@ -109,7 +127,7 @@ SECTION_MODULES = {
         "shuqi/common.rs", "shuqi/search.rs", "shuqi/book.rs",
         "shuqi/toc.rs", "shuqi/content.rs",
     ],
-    "账号采集（默认不对外推荐）": ["account_library.rs", "account_history.rs"],
+    "账号采集（默认不对外推荐）": ["account_library.rs", "account_history.rs", "account_write.rs"],
 }
 
 # `/api/v1/account/*` is answered by `dispatch` before the router runs, so its

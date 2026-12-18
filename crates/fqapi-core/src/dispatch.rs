@@ -159,9 +159,13 @@ pub const ACCOUNT_REQUEST_BODY_LIMIT: usize = 16 * 1024;
 /// forwards the body for exactly these paths; every other route ignores
 /// bodies, so draining them is enough.
 pub fn request_body_limit(path: &str) -> Option<usize> {
-    match path {
-        ACCOUNT_HISTORY_PATH | ACCOUNT_LIBRARY_PATH => Some(ACCOUNT_REQUEST_BODY_LIMIT),
-        _ => None,
+    if path == ACCOUNT_HISTORY_PATH
+        || path == ACCOUNT_LIBRARY_PATH
+        || crate::endpoints::account_write::Action::from_path(path).is_some()
+    {
+        Some(ACCOUNT_REQUEST_BODY_LIMIT)
+    } else {
+        None
     }
 }
 
@@ -187,6 +191,11 @@ const DEVICE_BOUND_WRITE_APIS: &[&str] = &[
 /// device identity, and a sibling app on the same phone must not be able to
 /// post comments or danmaku on the user's behalf.
 pub fn requires_capability(path: &str) -> bool {
+    // Experimental account writes post under the user's account; the
+    // loopback adapter must never answer them without the capability.
+    if crate::endpoints::account_write::Action::from_path(path).is_some() {
+        return true;
+    }
     let params = Params::parse("");
     match router::match_rest_path(path, &params) {
         Some(m) => DEVICE_BOUND_WRITE_APIS.contains(&m.api),
@@ -205,6 +214,9 @@ pub async fn dispatch(server: &Server, req: &Request) -> Response {
     }
     if path == ACCOUNT_LIBRARY_PATH {
         return crate::endpoints::account_library::handle(ctx, req).await;
+    }
+    if let Some(action) = crate::endpoints::account_write::Action::from_path(path) {
+        return crate::endpoints::account_write::handle(ctx, req, action).await;
     }
 
     if path == "/health" {

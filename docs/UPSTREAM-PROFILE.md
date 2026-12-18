@@ -141,11 +141,11 @@ V5 播放签名：
 | 层 | 命令 | 能证明什么 |
 |---|---|---|
 | 签名算法 | `cargo test --test crypto_vectors` | 算法与黄金向量一致（材料被轮换时这里仍绿） |
-| 契约 | `cargo test --workspace --locked` | 当前基线 452 passed / 2 ignored + mock 上游的门/重试/回退行为 |
+| 契约 | `cargo test --workspace --locked` | 当前基线 464 passed / 2 ignored + mock 上游的门/重试/回退行为 |
 | 文档契约 | `python scripts/check_api_doc.py` | 文档路径片段、参数名与注册关系的结构性检查；不证明默认值、响应字段或鉴权语义 |
 | 上游锚点 | `python scripts/check_upstream_blobs.py` | 与 `11f463a9` 逐字节一致的文件没被偷偷改过 |
 | 上游漂移 | `python scripts/check_upstream_core.py` | 上游预编译核心有没有被替换（手动、需网络） |
-| 离线 e2e | `python clients/python/e2e.py --binary …` | 真实二进制 + mock 上游，探测 69 条已实现文档路径 |
+| 离线 e2e | `python clients/python/e2e.py --binary …` | 真实二进制 + mock 上游，探测 75 条已实现文档路径（实验性账号路由默认关、回 403 非 404） |
 | 活体 | `python clients/python/live_probe.py …` | 手动只读真实上游探针，记录状态与响应形状 |
 
 **上游已无源码可对照**，所以前三层是自持的；上游侧的主要信号是
