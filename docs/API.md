@@ -1,6 +1,6 @@
 # API 参考
 
-服务端登记了 54 个 API，本文列出 69 条路径，其中 2 条只有路由、没有 handler，1 条服务端契约路径由 HTTP 外壳直接回答。
+服务端登记了 56 个 API，本文列出 70 条路径，其中 1 条只有路由、没有 handler，1 条服务端契约路径由 HTTP 外壳直接回答。
 多数业务响应保留上游 JSON 形状，但并非全部原样透传：服务端会注入签名、解密正文、
 归一化部分媒体/音频字段、把媒体落盘成 `/src/...`，书旗与 account 路由还会返回本地
 包装结构。客户端应以各节说明为准，不要假设所有字段都与上游逐字节一致。
@@ -82,7 +82,7 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 |---|---|---|---|---|
 | GET | `/api/v1/search` | `query` 或 `q` | `offset` `passback` `count` `tab_type`(1) `search_type` | 综合搜索。`tab_type`：综合 1 / 小说 3 / 短剧 11 / 漫画 8 / 听书 2 |
 | GET | `/api/v1/search/fanqie` | `query` 或 `q` | `offset` | 换用番茄另一条搜索上游 |
-| GET | `/api/v1/search/suggest` | — | — | **未实现**：路由存在但没有注册 handler，返回 `404 unsupported api type`。旧 Go 后端曾以 `q` 提供联想词，Rust 核心冻结基线中只有路由没有 handler；不要把它当可用接口 |
+| GET | `/api/v1/search/suggest` | `q` | — | 搜索联想词（`keyword` 为回退别名，`q` 优先），`data.query_result[]` + `query_result_v2[]`（含高亮）。2026-12-13 候选试探命中上游 `search/suggest/v?q=` 后实现 |
 | GET | `/api/v1/search/hot` | — | `show_type`(472) | 热搜榜（官方 472 榜单） |
 | GET | `/api/v1/search/cue` | — | `cue_type` `tab_type` `tab_name` | 搜索框轮播提示 |
 | GET | `/api/v1/category` | — | `category_tab`(1) | 分类首页（1 男频 / 2 女频） |
@@ -121,9 +121,10 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 | GET | `/api/v1/chapters/full` | `book_id` `item_ids` | — | CM/DH 握手解密，单次最多 3000 章 |
 | GET | `/api/v1/chapters/{item_id}/novel` | — | — | 图文正文，另一组 DH |
 | GET | `/api/v1/chapters/{item_id}/toutiao` | — | — | 头条源正文 |
-| GET | `/api/v1/chapters/{item_id}/reviews` | — | `count` `offset` | 章评 |
-| GET | `/api/v1/chapters/{item_id}/paragraphs/{n}/reviews` | — | `count` `offset` | 第 n 段段评 |
-| GET | `/api/v1/chapters/{item_id}/paragraphs/{n}/short-reviews` | — | 同上 | 段评（短） |
+| GET | `/api/v1/chapters/{item_id}/reviews` | — | `item_version` `comment_source`(3) | 段评计数 map（idea/list）：按段落 ID 索引的 count/bubble_data，**无正文**。`item_version` 取目录 `item_data_list[i].version` |
+| GET | `/api/v1/chapters/{item_id}/paragraphs/{n}/reviews` | — | `item_version` `comment_source`(3) | 同上计数 map；路径段 `{n}` **不生效**（历史兼容，勿依赖） |
+| GET | `/api/v1/chapters/{item_id}/paragraphs/{n}/short-reviews` | — | 同上 | 与上一行同义（历史兼容） |
+| GET | `/api/v1/chapters/{item_id}/paragraphs/{para_id}/comments` | `book_id` `item_version` | `count`(20) `cursor` `sort`(1) | **段评正文**。`para_id` 是正文 HTML `<p idx="N">` 的段落 ID（非序号），先用计数 map 看哪段有评论；`item_version` 取目录 `item_data_list[i].version`。分页靠 `cursor`（响应 `common_list_info.cursor`），2026-12-13 真实验证 |
 | GET | `/api/v1/chapters/{item_id}/timeline` | — | `genre`(4) `tone_id`(99) | 听书字幕时间轴。历史实测表明默认 `genre=4, tone_id=99` 可能稳定返回 `1301008 no available speech text`；调用方应显式传 `genre=1` 或 `0` 与有效 `tone_id`，并把 `1301008` 视为“无字幕”而非传输失败 |
 | GET | `/api/v1/chapters/{item_id}/timepoints` | `book_id` | `tone_id` `req_type`(3) | 听书与正文的同步映射：音频毫秒 → 段落/字符偏移 |
 

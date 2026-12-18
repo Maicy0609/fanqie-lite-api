@@ -11,10 +11,15 @@
 
 ### Added
 
+- **段评正文 `GET /api/v1/chapters/{item_id}/paragraphs/{para_id}/comments`**：直查官方 comment/list（group_type=15、comment_source=2、comment_type=1、server_channel=38、para_index=段落 ID），必填 `book_id`/`item_version`，分页靠 `cursor`；2026-12-13 真实验证（para 13 total=34 与 idea 计数 map 一致）。旧 `paragraphs/{n}/reviews|short-reviews` 仍回计数 map，API.md 已改对真实语义。comments.rs 由此成为登记偏离。
+- **搜索联想 `GET /api/v1/search/suggest?q=`**：冻结基线只有路由名无 handler，2026-12-13 候选试探命中上游 `GET /reading/bookapi/search/suggest/v?q=`（`predict/v` 两参数名均 500、`suggest/v?keyword=` 回 100103），现已实现，未实现路径只剩 articles。search.rs 由此成为登记偏离。
+
 - **批量剧集详情 `GET /api/v1/series/batch`**：`series_ids` 逗号分隔、去重、最多 5 个，转发官方 `POST /novel/player/multi_video_detail/v1/`（body `series_id` 逗号字符串 + `biz_param`，2026-12-13 真实上游验证 code=0，响应每项只有列表级 `video_data`）。`batch` 成为保留段，不再被当作 series_id 落到单条详情；router 由此成为登记偏离（identical 96 / deviates 11）。
 - **插件协议阶段 0–1**：登记上游公开 Rust plugin host 的来源与借鉴边界，采用 v2 契约 + v1 字段映射的混合路线；新增 `GET /api/v1/capabilities` 机器可读能力清单与 14 类 signed 路由映射契约测试。插件运行时（阶段 2–5）留待上游生态，见 `docs/PLUGIN-PROTOCOL.md`。
 
 ### Documentation
+
+- 新增 `docs/ACCOUNT-WRITE-API.md`：整理网站侧账号接口族（书架增删/分组、进度上报、划线/书签、扫码登录）的第三方公开证据、与现有只读账号域的差异及风险决策点。未实现、未实测，不代表路线图承诺。
 
 - 蒸馏上游 Git 历史残留中的后端实测契约：明确 `search/suggest` 未实现、timeline 默认参数陷阱、author bookshelf 并非作者作品、rank 真实 `cell_id_str` 与两层响应形状，并在协议画像中记录独立维护的黑盒判据。
 

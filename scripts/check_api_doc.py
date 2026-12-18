@@ -48,7 +48,7 @@ ENDPOINTS = ROOT / "crates" / "fqapi-core" / "src" / "endpoints"
 # this is a ported defect, not a porting mistake. Pinned rather than ignored: a
 # third dead route fails the check, and implementing one of these also fails it
 # until the document is updated.
-KNOWN_UNIMPLEMENTED = {"search_predict", "toutiao_article"}
+KNOWN_UNIMPLEMENTED = {"toutiao_article"}
 
 # Routes whose handler requires query/body parameters that `router.rs` does
 # not inject. The section-level union below cannot catch these: names such as
@@ -64,6 +64,11 @@ ROUTE_REQUIRED = {
     },
     ("GET", "/api/v1/videos/{video_id}/danmaku"): {"series_id"},
     ("GET", "/api/v1/series/batch"): {"series_ids"},
+    ("GET", "/api/v1/chapters/{item_id}/paragraphs/{para_id}/comments"): {
+        "book_id",
+        "item_version",
+    },
+    ("GET", "/api/v1/search/suggest"): {"q"},
     ("POST", "/api/v1/account/fanqie/history"): {
         "cookie",
         "offset",
@@ -77,7 +82,7 @@ ROUTE_REQUIRED = {
 ROUTER_INJECTED = {
     "item_ids", "item_id", "book_id", "series_id", "video_id", "pseries_id",
     "author_id", "rank_id", "post_id", "comment_id", "vid", "para_index",
-    "group_id", "album_id", "api_type", "session_id", "target",
+    "group_id", "album_id", "api_type", "session_id", "target", "para_id",
 }
 
 # Which endpoint module backs each section of the document. Hand-written on

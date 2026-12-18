@@ -118,7 +118,7 @@ V5 播放签名：
 `HOST_FQNOVELB`、`HOST_READING_SNSSDK`、`HOST_FANQIENOVEL` 已删除，不要再按旧清单排查。
 
 **验证**：`python scripts/check_api_doc.py` 做结构性文档检查，再用
-`clients/python/e2e.py --binary ...` 对 mock 上游跑真二进制；e2e 跳过 2 条已知未实现
+`clients/python/e2e.py --binary ...` 对 mock 上游跑真二进制；e2e 跳过 1 条已知未实现
 路径。真实上游形状用 `clients/python/live_probe.py` 手动探测。
 
 ## 6. 设备池异常（整体退役 / 反复重注册）
@@ -141,11 +141,11 @@ V5 播放签名：
 | 层 | 命令 | 能证明什么 |
 |---|---|---|
 | 签名算法 | `cargo test --test crypto_vectors` | 算法与黄金向量一致（材料被轮换时这里仍绿） |
-| 契约 | `cargo test --workspace --locked` | 当前基线 445 passed / 2 ignored + mock 上游的门/重试/回退行为 |
+| 契约 | `cargo test --workspace --locked` | 当前基线 452 passed / 2 ignored + mock 上游的门/重试/回退行为 |
 | 文档契约 | `python scripts/check_api_doc.py` | 文档路径片段、参数名与注册关系的结构性检查；不证明默认值、响应字段或鉴权语义 |
 | 上游锚点 | `python scripts/check_upstream_blobs.py` | 与 `11f463a9` 逐字节一致的文件没被偷偷改过 |
 | 上游漂移 | `python scripts/check_upstream_core.py` | 上游预编译核心有没有被替换（手动、需网络） |
-| 离线 e2e | `python clients/python/e2e.py --binary …` | 真实二进制 + mock 上游，探测 67 条已实现文档路径 |
+| 离线 e2e | `python clients/python/e2e.py --binary …` | 真实二进制 + mock 上游，探测 69 条已实现文档路径 |
 | 活体 | `python clients/python/live_probe.py …` | 手动只读真实上游探针，记录状态与响应形状 |
 
 **上游已无源码可对照**，所以前三层是自持的；上游侧的主要信号是
@@ -174,7 +174,7 @@ V5 播放签名：
 | timeline 返回 `1301008` | 先显式传 `genre=1/0` 与有效 `tone_id`；仍为 `1301008` 时按“无字幕”处理 |
 | 作者页作品不对 | 读作者信息响应里的 `author_book_info`；`authors/{id}/bookshelf` 是分类书单聚合，不是作者作品 |
 | 榜单零条目 | `rank_id` 必须是首页卡片真实 `cell_id_str`；解析时先看 `cell_view.cell_data[].book_data`，没有再下钻一层，并用条目数而非 `code` 验证 |
-| 搜索联想 404 | 旧 Go 后端曾有 `search/suggest`，Rust 冻结基线只有 `search_predict` 路由、没有 handler；这是已知未实现，不是线上回归 |
+| 搜索联想为空/报错 | 2026-12-13 已实现：上游 `search/suggest/v` 参数名必须是 `q`（`keyword` 回 100103）；先核对参数名，不要怀疑路由缺失 |
 | 正文看似成功但仍是密文 | 图文正文只接受解密成功标记 `content_decrypted=true` 且正文为非空 UTF-8；旧头格式兼容不能放宽这个成功判据 |
 | 详情字段解析为空 | 上游数值常以字符串返回，音色字段用小写键；字段名与语义不一致时以真实响应形状为准 |
 

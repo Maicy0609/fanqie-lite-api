@@ -938,6 +938,94 @@ fn handle_chapter_summary<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a,
     })
 }
 
+/// 段评正文直查参数（独立维护新增，2026-12-13 真实验证）。
+///
+/// `idea_list` 只回按段号索引的计数 map、无正文；正文走 comment/list
+/// 直查配方：group_id=章节 item_id、group_type=15、comment_source=2、
+/// comment_type=1、server_channel=38（43/39 恒空）、para_index=正文
+/// `<p idx="N">` 的段落 ID（非序号）、item_version=目录
+/// `item_data_list[i].version`、book_id 必填。实测 para 13 返回
+/// total=34，与 idea map 同段计数一致；无效段 total=0。
+fn paragraph_review_params(
+    book_id: &str,
+    item_id: &str,
+    para_id: i64,
+    item_version: &str,
+    count: i64,
+    cursor: &str,
+    sort: i64,
+) -> BookReviewParams {
+    BookReviewParams {
+        book_id: book_id.to_string(),
+        group_id: item_id.to_string(),
+        group_type: 15,
+        comment_source: 2,
+        comment_type: 1,
+        server_channel: 38,
+        para_index: para_id,
+        item_version: item_version.to_string(),
+        insert_ids: Vec::new(),
+        item_count: 0,
+        count,
+        sort,
+        fold_type: 1,
+        cursor: cursor.to_string(),
+    }
+}
+
+/// `GET /api/v1/chapters/{item_id}/paragraphs/{para_id}/comments`
+/// -> 段评正文列表（分页靠 cursor，need_count 由 cursor 空否推导）。
+fn handle_paragraph_reviews<'a>(
+    ctx: &'a Ctx,
+    params: &'a Params,
+) -> BoxFuture<'a, ApiResult<Value>> {
+    Box::pin(async move {
+        let item_id = params.get_str("item_id");
+        let para_raw = params.get_str("para_id");
+        let book_id = params.get_str("book_id");
+        let item_version = params.get_str("item_version");
+        if item_id.is_empty() || book_id.is_empty() || item_version.is_empty() {
+            return Err(ApiError::BadRequest(
+                "缺少参数: book_id 与 item_version 必填（item_version 取目录 item_data_list[i].version）"
+                    .to_string(),
+            ));
+        }
+        let para_id: i64 = para_raw.parse().map_err(|_| {
+            ApiError::BadRequest(
+                "para_id 必须是正文 <p idx=\"N\"> 的段落 ID（非负整数）".to_string(),
+            )
+        })?;
+        if para_id < 0 {
+            return Err(ApiError::BadRequest(
+                "para_id 必须是正文 <p idx=\"N\"> 的段落 ID（非负整数）".to_string(),
+            ));
+        }
+
+        let body = book_review_body(&paragraph_review_params(
+            &book_id,
+            &item_id,
+            para_id,
+            &item_version,
+            int_default(&params.get_str("count"), 20).clamp(1, 50),
+            &params.get_str("cursor"),
+            int_default(&params.get_str("sort"), 1),
+        ))?;
+
+        Upstream::new(ctx.up.clone())
+            .json(&UpstreamRequestSpec {
+                mode: UpstreamMode::DeviceSigned,
+                method: Some("POST".to_string()),
+                host: HOST_FQNOVEL.to_string(),
+                path: format!("{BOOK_REVIEWS_PATH}{}/v1", go_path_escape(&item_id)),
+                params: reading724_params(),
+                body: Some(body),
+                headers: dragon_read_json_headers(),
+                ..Default::default()
+            })
+            .await
+    })
+}
+
 pub fn register(s: &mut Server) {
     s.add_route("book_reviews", handle_book_reviews);
     s.add_route("playlet_comments", handle_playlet_comments);
@@ -948,6 +1036,7 @@ pub fn register(s: &mut Server) {
     s.add_route("playlet_comment_digg", handle_playlet_comment_digg);
     s.add_route("playlet_comment_reply", handle_playlet_comment_reply);
     s.add_route("idea_list", handle_idea_list);
+    s.add_route("paragraph_reviews", handle_paragraph_reviews);
     s.add_route("book_comments_legacy", handle_book_comments_legacy);
     s.add_route("comment_replies", handle_comment_replies);
     s.add_route("chapter_summary", handle_chapter_summary);

@@ -208,8 +208,42 @@ fn category_front<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResu
     })
 }
 
+/// 搜索联想词（独立维护新增，2026-12-13 真实验证）。
+///
+/// 冻结基线只有 `search_predict` 路由名、无 handler，番茄原路径不在
+/// 任何材料里；候选试探命中 `GET /reading/bookapi/search/suggest/v`
+/// 且参数名必须是 `q`（`keyword` 回 code=100103，`predict/v` 两参数
+/// 名均 500）。响应 `data.query_result[]` + `query_result_v2[]`。
+fn search_predict<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value>> {
+    Box::pin(async move {
+        let q = {
+            let primary = params.get_str("q");
+            if primary.is_empty() {
+                params.get_str("keyword")
+            } else {
+                primary
+            }
+        };
+        if q.is_empty() {
+            return Err(ApiError::BadRequest("missing q parameter".to_string()));
+        }
+        let mut p = crate::endpoints::home::reading724_params();
+        p.set("q", q);
+        let spec = UpstreamRequestSpec {
+            mode: UpstreamMode::DeviceSigned,
+            host: crate::endpoints::base::HOST_FQNOVEL.to_string(),
+            path: "/reading/bookapi/search/suggest/v".to_string(),
+            params: p.to_pairs(),
+            headers: dragon_read_headers(),
+            ..Default::default()
+        };
+        Upstream::new(ctx.up.clone()).json(&spec).await
+    })
+}
+
 pub fn register(s: &mut Server) {
     s.add_route("search", handle);
+    s.add_route("search_predict", search_predict);
     s.add_route("search_cue", search_cue);
     s.add_route("hot_search", hot_search);
     s.add_route("category_front", category_front);

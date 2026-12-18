@@ -138,6 +138,16 @@ fn match_chapters(parts: &[&str], q: &Params) -> Option<RouteMatch> {
                         api: "idea_list",
                         params: p,
                     }),
+                    // 段评正文（独立维护新增）：para_id 是正文
+                    // `<p idx="N">` 的段落 ID，不是序号；旧
+                    // reviews/short-reviews 仍回 idea 计数 map。
+                    "comments" => {
+                        p.set("para_id", parts[2]);
+                        Some(RouteMatch {
+                            api: "paragraph_reviews",
+                            params: p,
+                        })
+                    }
                     _ => None,
                 }
             } else {
