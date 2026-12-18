@@ -146,7 +146,7 @@ async fn progress_update_generates_timestamp_and_pins_query() {
         &server,
         &post(
             "/api/v1/account/fanqie/progress/update",
-            json!({"cookie": FAKE_COOKIE, "book_id": BOOK, "item_id": "7053115354226098719", "index": 12}),
+            json!({"cookie": FAKE_COOKIE, "book_id": BOOK, "item_id": "7053115354226098719", "index": 12, "read_progress": 6422, "genre_type": 0}),
         ),
     )
     .await;
@@ -156,6 +156,8 @@ async fn progress_update_generates_timestamp_and_pins_query() {
     assert_eq!(calls[0].path, "/api/reader/book/update_progress");
     assert!(calls[0].query.contains(&format!("book_id={BOOK}")));
     assert!(calls[0].query.contains("index=12"));
+    assert!(calls[0].query.contains("read_progress=6422"));
+    assert!(calls[0].query.contains("genre_type=0"));
     assert!(calls[0].query.contains("read_timestamp="));
     assert!(calls[0].body.is_empty(), "progress recipe has no body");
     upstream.shutdown();

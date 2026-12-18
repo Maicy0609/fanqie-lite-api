@@ -35,9 +35,9 @@ mcp-server-fanqie 用 `x-tt-passport-csrf-token`，值都取 Cookie 里的
 | 加入书架 | POST `/reading/bookapi/bookshelf/add/v:version/?aid=1967&iid=0&version_code=57700&update_version_code=57700` | JSON `{identify_data:[{book_id, book_type:0, asterisked:false, modify_time:<ms>}], add_book_source:0}` | 写 |
 | 移出书架 | POST `/reading/bookapi/bookshelf/delete/v:version/?aid=1967&iid=0&version_code=57700&update_version_code=57700` | JSON `{identify_data:[{book_id, book_type:0, remove_type:1, modify_time:<ms>}]}`（**2026-12-19 实测**：不带 aid/version query 返回 `100103 PARAM_INVALID`，带与 add 相同 query 成功；下游项目未带 query 是其配方错误） | 写 |
 | 分组移动 | POST `/reading/bookapi/bookshelf/update/v:version/?aid=1967&iid=0&version_code=57700` | JSON `{book_data:[{book_id, book_type:0, modify_time:<ms>, group_id?, group_name?}]}`；group_name 可新建分组 | 写 |
-| 进度上报 | POST `/api/reader/book/update_progress` | query `book_id, item_id, read_progress=<章序号>, index=<章序号>, read_timestamp=<秒>, genre_type=1` | 写 |
+| 进度上报 | POST `/api/reader/book/update_progress` | query `book_id, item_id, read_progress, index, read_timestamp=<秒>, genre_type`（**2026-12-19 实测**：原样报回进度行值成功；read_progress 是独立整数而非章序号，genre_type 随书观测到 0，下游写死 read_progress=index/genre_type=1 与行内值不符） | 写 |
 | 书架批量详情 | POST `/api/bookshelf/multidetail` | JSON `{books:[{book_id, item_id}]}`，响应 `data.detail_list[]`；mcp 项目每批 20 本 | 只读 |
-| 阅读进度列表 | GET `/api/reader/book/progress` | 无参，响应 `data[]`（book_id/item_id/index/read_timestamp） | 只读 |
+| 阅读进度列表 | GET `/api/reader/book/progress` | 无参，响应 `data[]`（book_id/item_id/index/read_progress/read_timestamp/genre_type；除 read_progress 为整数外均为字符串数字，2026-12-19 实测） | 只读 |
 | 书架列表（网站侧） | GET `/reading/bookapi/bookshelf/info/v:version/?aid=1967&iid=0&version_code=57700&update_version_code=57700` | 响应 `data.book_shelf_info[]`（含 group_id/group_name/add_shelf_time） | 只读 |
 | 划线书籍列表 | GET `/reading/reader/bookmark/personal_list/?aid=1967&iid=0&version_code=74132&offset=&limit=` | 响应 `data.personal_bookmark_data[]` + underline/bookmark/notes 计数 | 只读 |
 | 划线列表 | GET `/reading/reader/bookmark/list/?aid=1967&iid=0&version_code=74132&book_id=&limit=&offset=&next_id=0` | `next_id=0` 不能省（省了只回子集）；`bookmark_form_type=2` 为划线，正文在 `para_content`；笔记/想法正文该项目未支持 | 只读 |

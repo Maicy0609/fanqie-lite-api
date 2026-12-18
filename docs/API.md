@@ -232,7 +232,7 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 | POST | `/api/v1/account/fanqie/shelf/add` | `cookie` `book_id` | **实验性、默认关闭、会改账号状态**：加入书架（网站侧配方，未真实执行验证） |
 | POST | `/api/v1/account/fanqie/shelf/delete` | `cookie` `book_id` | **实验性、默认关闭、会改账号状态**：移出书架（网站侧配方，未真实执行验证） |
 | POST | `/api/v1/account/fanqie/shelf/update` | `cookie` `book_id` | **实验性、默认关闭、会改账号状态**：书架分组移动，另需 `group_id` 或 `group_name` 之一（未真实执行验证） |
-| POST | `/api/v1/account/fanqie/progress/update` | `cookie` `book_id` `item_id` `index` | **实验性、默认关闭、会改账号状态**：同步阅读进度，时间戳服务端生成（未真实执行验证） |
+| POST | `/api/v1/account/fanqie/progress/update` | `cookie` `book_id` `item_id` `index` | **实验性、默认关闭、会改账号状态**：同步阅读进度，时间戳服务端生成（2026-12-19 实测原样报回成功、位置未变）；可选 `read_progress`/`genre_type` 应透传进度行原值（实测 read_progress 为独立整数、genre_type 随书，观测到 0） |
 | POST | `/api/v1/account/fanqie/comments/add` | `cookie` `book_id` `text` `group_type` `data_type` `commit_source` | **实验性、默认关闭、会改账号状态**：发表评论。四元组须调用方显式给出（书评/章评配方无静态证据，不设猜测默认值）；可选 `item_id`（章评 group）、`comment_type` |
 | POST | `/api/v1/account/fanqie/recommend` | `cookie` | **实验性、默认关闭、只读**：Cookie 个性化首页推荐（参数与 homepage handler 一致，仅多 Cookie 头）；可选 `tab_type`/`tab_index`/`offset`，超界本地拒绝 |
 

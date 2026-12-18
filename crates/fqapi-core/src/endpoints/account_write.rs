@@ -59,6 +59,8 @@ struct AccountWriteRequest {
     book_id: Option<String>,
     item_id: Option<String>,
     index: Option<u64>,
+    read_progress: Option<u64>,
+    genre_type: Option<u64>,
     group_id: Option<String>,
     group_name: Option<String>,
     text: Option<String>,
@@ -225,9 +227,21 @@ fn build_call(
             if index > 10_000 {
                 return Err(failure(400, "index 超出允许范围"));
             }
+            // Measured 2026-12-19: progress rows carry read_progress as its
+            // own integer (not the chapter index) and genre_type per book
+            // (observed 0). Callers syncing from a progress row should pass
+            // both through; defaults keep the downstream recipe shape.
+            let read_progress = input.read_progress.unwrap_or(index);
+            if read_progress > 100_000 {
+                return Err(failure(400, "read_progress 超出允许范围"));
+            }
+            let genre_type = input.genre_type.unwrap_or(1);
+            if genre_type > 10 {
+                return Err(failure(400, "genre_type 超出允许范围"));
+            }
             let url = format!(
                 "{web_origin}/api/reader/book/update_progress?book_id={id}&item_id={item}\
-                 &read_progress={index}&index={index}&read_timestamp={}&genre_type=1",
+                 &read_progress={read_progress}&index={index}&read_timestamp={}&genre_type={genre_type}",
                 now_ms / 1000
             );
             Ok(UpstreamCall {
