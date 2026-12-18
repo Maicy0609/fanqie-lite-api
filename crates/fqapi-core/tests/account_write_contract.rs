@@ -108,7 +108,7 @@ async fn shelf_add_delete_update_pin_website_recipe_and_csrf() {
     assert_eq!(calls[0].path, "/reading/bookapi/bookshelf/add/v:version/");
     assert!(calls[0].query.contains("aid=1967"));
     assert_eq!(
-        calls[0].header("x-secsdk-csrf-token"),
+        calls[0].header("x-tt-passport-csrf-token"),
         Some("fake-csrf"),
         "CSRF from cookie passport_csrf_token"
     );
@@ -122,6 +122,9 @@ async fn shelf_add_delete_update_pin_website_recipe_and_csrf() {
         calls[1].path,
         "/reading/bookapi/bookshelf/delete/v:version/"
     );
+    // Live-verified 2026-12-19: delete without aid/version query is
+    // PARAM_INVALID (100103); with the add-style query it succeeds.
+    assert!(calls[1].query.contains("aid=1967"));
     let body: Value = serde_json::from_slice(&calls[1].body).expect("json");
     assert_eq!(body["identify_data"][0]["remove_type"], json!(1));
 

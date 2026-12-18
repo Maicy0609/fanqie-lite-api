@@ -116,8 +116,13 @@ fn web_headers(cookie: &str, csrf: &str, json_body: bool) -> Vec<(String, String
         ("Cookie".into(), cookie.to_owned()),
         ("User-Agent".into(), BROWSER_UA.into()),
         ("Origin".into(), WEB_ORIGIN.into()),
-        ("Referer".into(), format!("{WEB_ORIGIN}/")),
-        ("x-secsdk-csrf-token".into(), csrf.to_owned()),
+        (
+            "Referer".into(),
+            format!("{WEB_ORIGIN}/bookshelf?enter_from=menu"),
+        ),
+        // Live-verified 2026-12-19: only x-tt-passport-csrf-token works;
+        // x-secsdk-csrf-token (alone or alongside) gets HTTP 403.
+        ("x-tt-passport-csrf-token".into(), csrf.to_owned()),
     ];
     if json_body {
         h.push(("Content-Type".into(), "application/json".into()));
@@ -166,7 +171,7 @@ fn build_call(
                 )
             } else {
                 (
-                    "/reading/bookapi/bookshelf/delete/v:version/",
+                    "/reading/bookapi/bookshelf/delete/v:version/?aid=1967&iid=0&version_code=57700&update_version_code=57700",
                     json!({"identify_data":[{"book_id":id.to_string(),"book_type":0,"remove_type":1,"modify_time":now_ms}]}),
                 )
             };

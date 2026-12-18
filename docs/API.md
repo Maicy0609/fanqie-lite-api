@@ -255,12 +255,13 @@ history 仍是实验性适配：`last_min_read_timestamp_ms` 虽为必填字段�
 实验性六条（书架增删/分组、进度、评论、个性化推荐）**默认关闭**，须显式
 `--experimental-account-write` 或 `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1`；关时返回 `403`，
 `--no-account-routes` 一并关闭，`--anonymous-read` 绝不放行。网站侧写要求 Cookie 含
-`passport_csrf_token`（提取进 `x-secsdk-csrf-token` 头），缺失本地 `400` 不照发。
+`passport_csrf_token`（提取进 `x-tt-passport-csrf-token` 头，2026-12-19 实测
+书架 add/delete 成功；`x-secsdk-csrf-token` 单独或双头均 403），缺失本地 `400` 不照发。
 **合规要求**：所有参数本地严格校验（id 纯数字且有界、`index` ≤10000、评论文本
 ≤500 字、推荐 `tab_type` 只接受官方值、时间戳服务端生成当前时间），超界本地 `400`
 绝不透传上游；账号操作本地真串行（互斥覆盖上游调用，带 Cookie 的推荐只读
 同等）且两次至少间隔 1 秒，超限 `429`，禁止批量/高频，调用方还应串行并留足
-间隔。真实写操作从未在本项目执行验证，配方证据与风险见
+间隔。书架 add/delete 已真实验证并恢复原样（2026-12-19），其余写路由未实测；配方证据与风险见
 `docs/ACCOUNT-WRITE-API.md`。响应包装含 `action`、`experimental: true`、
 `upstream_status`、`payload`；上游失败时 `payload` 为 `null` 并带 `error`。
 

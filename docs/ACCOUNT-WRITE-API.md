@@ -18,21 +18,22 @@
   扫码登录、书架/进度只读、划线/书签只读（personal_list/list）。
   静态阅读，未运行其代码。
 - 两者都是**第三方实证**（作者声称在用），不是官方文档；参数、
-  版本号、CSRF 头名在两项目间已有出入（见下）。我们**没有实测**
-  过其中任何一条，真实可用性、风控反应、响应形状都未经本项目验证。
+  版本号、CSRF 头名在两项目间已有出入（见下）。书架 add/delete 已于 2026-12-19 经 Maicy 批准真实验证（见下）；
+  其余各条仍未实测。
 
 ## 接口表（网站侧，host 均为 `fanqienovel.com`）
 
 通用要求：登录 Cookie（含 `sessionid` 与 `passport_csrf_token`）；
 写接口另带 CSRF 头——fanqie-web-reader 用 `x-secsdk-csrf-token`，
 mcp-server-fanqie 用 `x-tt-passport-csrf-token`，值都取 Cookie 里的
-`passport_csrf_token`。哪个头名当前有效、是否两个都认，未实测。
+`passport_csrf_token`。**2026-12-19 实测**：仅 `x-tt-passport-csrf-token`
+成功；`x-secsdk-csrf-token` 单独或与前者双头并存均 HTTP 403。
 另需 `Origin: https://fanqienovel.com` 与浏览器 UA（两项目一致）。
 
 | 能力 | 方法与路径 | 关键参数 | 读写 |
 |---|---|---|---|
 | 加入书架 | POST `/reading/bookapi/bookshelf/add/v:version/?aid=1967&iid=0&version_code=57700&update_version_code=57700` | JSON `{identify_data:[{book_id, book_type:0, asterisked:false, modify_time:<ms>}], add_book_source:0}` | 写 |
-| 移出书架 | POST `/reading/bookapi/bookshelf/delete/v:version/` | JSON `{identify_data:[{book_id, book_type:0, remove_type:1, modify_time:<ms>}]}`（该项目此条未带 aid/version query，与 add 不一致，疑似可省，未实测） | 写 |
+| 移出书架 | POST `/reading/bookapi/bookshelf/delete/v:version/?aid=1967&iid=0&version_code=57700&update_version_code=57700` | JSON `{identify_data:[{book_id, book_type:0, remove_type:1, modify_time:<ms>}]}`（**2026-12-19 实测**：不带 aid/version query 返回 `100103 PARAM_INVALID`，带与 add 相同 query 成功；下游项目未带 query 是其配方错误） | 写 |
 | 分组移动 | POST `/reading/bookapi/bookshelf/update/v:version/?aid=1967&iid=0&version_code=57700` | JSON `{book_data:[{book_id, book_type:0, modify_time:<ms>, group_id?, group_name?}]}`；group_name 可新建分组 | 写 |
 | 进度上报 | POST `/api/reader/book/update_progress` | query `book_id, item_id, read_progress=<章序号>, index=<章序号>, read_timestamp=<秒>, genre_type=1` | 写 |
 | 书架批量详情 | POST `/api/bookshelf/multidetail` | JSON `{books:[{book_id, item_id}]}`，响应 `data.detail_list[]`；mcp 项目每批 20 本 | 只读 |
@@ -73,8 +74,8 @@ mcp-server-fanqie 用 `x-tt-passport-csrf-token`，值都取 Cookie 里的
 
 | 路由 | 上游 | 备注 |
 |---|---|---|
-| `POST /api/v1/account/fanqie/shelf/add` | 网站侧 bookshelf/add | Cookie 须含 `passport_csrf_token`，提取进 `x-secsdk-csrf-token` 头（从 fanqie-web-reader；另一项目头名不同，未实测）；缺 CSRF 本地 400 不照发 |
-| `POST /api/v1/account/fanqie/shelf/delete` | 网站侧 bookshelf/delete | 同上 |
+| `POST /api/v1/account/fanqie/shelf/add` | 网站侧 bookshelf/add | Cookie 须含 `passport_csrf_token`，提取进 `x-tt-passport-csrf-token` 头（2026-12-19 真实验证：add 成功入架、delete 成功恢复；`x-secsdk-csrf-token` 单独/双头均 403）；缺 CSRF 本地 400 不照发 |
+| `POST /api/v1/account/fanqie/shelf/delete` | 网站侧 bookshelf/delete | 同上；须带 aid/version query（实测不带为 PARAM_INVALID） |
 | `POST /api/v1/account/fanqie/shelf/update` | 网站侧 bookshelf/update | 需 `group_id` 或 `group_name` |
 | `POST /api/v1/account/fanqie/progress/update` | 网站侧 update_progress | `read_timestamp` 服务端生成当前秒 |
 | `POST /api/v1/account/fanqie/comments/add` | App 侧 comment/add/v1（设备签名 + Cookie） | 静态证据只有短剧评论 commit_source=12、弹幕 1500、回复 13；**书评/章评四元组无配方证据**，故 `group_type`/`data_type`/`commit_source` 须调用方显式给出，不设猜测默认值 |
