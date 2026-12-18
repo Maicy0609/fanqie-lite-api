@@ -94,14 +94,17 @@ mcp-server-fanqie 用 `x-tt-passport-csrf-token`，值都取 Cookie 里的
 ASCII 且无空白/控制符，超界/异形本地 400。日志不打 body，错误
 不回显 cookie。
 
-**个性化推荐只读验证（2026-12-18）**：直连上游 homepage 两条串行请求
-（间隔 3.3 秒），参数为官方客户端正常首页参数（tab_type=2、offset=0
-等有界值），唯一变量是 Cookie 头。不带 Cookie：HTTP 200、code=0、
-935768 字节、计数条目 101；带 Cookie：HTTP 200、code=0、982604
-字节、计数条目 111；响应形状哈希相同。结论：证据支持 Cookie 影响
-首页推荐内容（与登录/未登录截图差异一致），但单对样本不能排除会话/
-随机波动，证据强度弱-中。未记录书名内容与 cookie 值。网站侧
-fanqienovel.com 无法用现有凭据 surrogate 验证，未绕过。
+**个性化推荐只读验证（2026-12-18 单对样本，2026-12-19 多轮对照）**：
+直连上游 homepage，官方参数袋、唯一变量 Cookie 头，串行间隔 ≥3.5 秒。
+tab_type=2 三轮对照：无 Cookie 三轮 id 集合完全相同（确定性通用流），
+带 Cookie 每轮重洗（轮间 Jaccard 0.10–0.17），跨条件近乎不交
+（Jaccard 0.00–0.02），个性化信号强。tab 5/8/9/24、channels、
+series-feed 同 cell 跨条件 Jaccard 分别约 0.09/0.09/0.09/0.14/0.03/0.07，
+均受 Cookie 影响；榜单 cell 集合跨条件 Jaccard 0.714，框架大体稳定。
+session 分页未打通：next_offset=12 作 offset 回空响应，session+offset=0
+等于重新洗牌，故 recommend 不透传 session_id、offset 仅 0 有效。
+网站侧 fanqienovel.com 无官方个性化推荐接口证据（首页带/不带 Cookie
+近乎同字节）。未记录书名内容与 cookie 值。
 
 ## 风险与现状（2026-12-18 已实现后）
 
@@ -124,7 +127,7 @@ fanqienovel.com 无法用现有凭据 surrogate 验证，未绕过。
 5. **审计**：现状只有 access log 记路径，不记谁改了哪本书；
    审计日志（不记录 Cookie/CSRF 值）未做，开启写接口前应补。
 6. **证据强度**：写配方仍是第三方静态证据，未实测；个性化
-   推荐有单对只读样本（弱-中）。真实写验证须逐条单独批准。
+   推荐有多轮只读对照（强，见上）。真实写验证须逐条单独批准。
 
 ## 后续切分（现状与未做项）
 
