@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **文档漂移清零**：README/API/ACCOUNT-WRITE-API 同步段评发表已验证、FQ_ACCOUNT_WRITE 环境变量与 Docker 镜像新名。
+
 ### Added
 
 - **段评发表**：comments/add 段评形状默认四元组（15/1/0/2，配方来源 MoYiC6/fanqie-desktop），2026-12-19 真实账号发送验证 code=0（须真实 device/iid）。

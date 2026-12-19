@@ -266,7 +266,7 @@ history 仍是实验性适配：`last_min_read_timestamp_ms` 虽为必填字段�
 ≤500 字、推荐 `tab_type` 只接受官方值、时间戳服务端生成当前时间），超界本地 `400`
 绝不透传上游；账号操作本地真串行（互斥覆盖上游调用，带 Cookie 的推荐只读
 同等）且两次至少间隔 1 秒，超限 `429`，禁止批量/高频，调用方还应串行并留足
-间隔。书架 add/delete/update 与进度同步已真实验证并恢复原样（2026-12-19），评论发表四元组未实测；配方证据与风险见
+间隔。书架 add/delete/update 与进度同步已真实验证并恢复原样（2026-12-19），段评发表四元组已真实验证（2026-12-19，group_type=15/data_type=1/comment_type=0/commit_source=2）；配方证据与风险见
 `docs/ACCOUNT-WRITE-API.md`。响应包装含 `action`、
 `upstream_status`、`payload`；上游失败时 `payload` 为 `null` 并带 `error`。
 

@@ -15,7 +15,7 @@
 - **小说**：搜索（含联想词 suggest）、详情、目录、正文（aid=8662 全信封签名主路径，空 body/110 时自动回退 full/novel）、批量章节 batch、章节摘要、本章说
 - **短剧**：剧集详情与批量详情、取流（CDN 地址 + `key_hex`，或服务端下载解密缓存）、剧评
 - **漫画 / 听书**：漫画图片解密缓存；音频播放、音色列表与时间点；另有书旗（Shuqi）独立源
-- **评论**：段评正文、书评、剧评、回复列表、点赞；上游 comment/list 故障（Code=110001）时段评/书评/剧评自动回退 ugc 接口
+- **评论**：段评正文与发表（已真实验证）、书评、剧评、回复列表、点赞；上游 comment/list 故障（Code=110001）时段评/书评/剧评自动回退 ugc 接口
 - **账号**：书架/历史/阅读进度只读采集（默认开启，可关闭）；书架增删、分组移动、进度同步等账号写（默认关闭，须 `--account-write` 显式开启，均经真实账号验证）
 - **Cookie 个性化推荐**：带登录 Cookie 时首页、channels、series-feed 按账号偏好推荐（实测个性化信号强，默认关闭随账号写开关）
 - **插件协议**：`GET /api/v1/capabilities` 声明协议版本、能力清单与 signed 路由映射（运行时未实现）
@@ -132,13 +132,13 @@ data/
 | `--pretty-json` | 关 | 缩进 dispatch 返回的缓冲 JSON（调试用；会改变响应字节） |
 | `--gzip-json` | 关 | 按 `Accept-Encoding` 对大于 256 字节的 JSON 响应 gzip 压缩 |
 | `--no-account-routes` | 关（即 account 路由默认开启） | 关闭 `/api/v1/account/*`，关闭后返回 403 |
-| `--account-write` | 关 | 开启账号写（书架增删/分组、进度、评论）与 Cookie 个性化推荐（首页/channels/series-feed）8 条路由，会改账号状态；书架增删/分组与进度同步已真实验证并恢复，评论发表四元组未验证；`FQ_ACCOUNT_WRITE=1` 等效，旧名 `--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 保留别名，`--no-account-routes` 一并关闭 |
+| `--account-write` | 关 | 开启账号写（书架增删/分组、进度、评论）与 Cookie 个性化推荐（首页/channels/series-feed）8 条路由，会改账号状态；书架增删/分组与进度同步已真实验证并恢复，段评发表已真实验证（2026-12-19）；`FQ_ACCOUNT_WRITE=1` 等效，旧名 `--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 保留别名，`--no-account-routes` 一并关闭 |
 
 对应环境变量为 `FQ_DATA_DIR`、`FQ_LISTEN`、`FQ_API_TOKENS`、`FQ_ANONYMOUS_READ`、
 `FQ_MAX_CONCURRENCY`、`FQ_TIMEOUT_SECS`、`FQ_CORS_ORIGINS`、`FQ_UPSTREAM_ORIGIN`、
-`FQ_PRETTY_JSON`、`FQ_GZIP_JSON`、`FQ_ACCOUNT_ROUTES`、`FQ_EXPERIMENTAL_ACCOUNT_WRITE`；`FQ_POOL_KEY` 单独注入池密钥。
+`FQ_PRETTY_JSON`、`FQ_GZIP_JSON`、`FQ_ACCOUNT_ROUTES`、`FQ_ACCOUNT_WRITE`（旧名 `FQ_EXPERIMENTAL_ACCOUNT_WRITE` 别名）；`FQ_POOL_KEY` 单独注入池密钥。
 token 与 CORS 环境变量会与命令行值合并，不是二选一。布尔环境变量中，
-`FQ_ANONYMOUS_READ`、`FQ_PRETTY_JSON`、`FQ_GZIP_JSON`、`FQ_EXPERIMENTAL_ACCOUNT_WRITE` 仅 `1` / `true` 表示开启；
+`FQ_ANONYMOUS_READ`、`FQ_PRETTY_JSON`、`FQ_GZIP_JSON`、`FQ_ACCOUNT_WRITE`（旧名 `FQ_EXPERIMENTAL_ACCOUNT_WRITE`）仅 `1` / `true` 表示开启；
 `FQ_ACCOUNT_ROUTES` 只能关闭，仅 `0` / `false` / `no` / `off` 生效，未知值保持默认开启。
 
 ### 鉴权
@@ -216,10 +216,10 @@ curl -fsS http://127.0.0.1:18921/healthz
 不用 compose 时：
 
 ```bash
-docker build -t fqapi-lite-api:local .
+docker build -t fanqie-api-collection:local .
 docker run -d --name fqapi -p 127.0.0.1:18921:18921 \
   -v fqapi-data:/data -e FQ_API_TOKENS="$FQ_API_TOKENS" \
-  fqapi-lite-api:local
+  fanqie-api-collection:local
 ```
 
 镜像以非 root（uid 10001）运行，`/data` 是卷。**卷要备份**：里面有池密钥、设备池，
@@ -229,7 +229,7 @@ docker run -d --name fqapi -p 127.0.0.1:18921:18921 \
 跑一遍容器冒烟：
 
 ```bash
-scripts/smoke.sh fqapi-lite-api:local
+scripts/smoke.sh fanqie-api-collection:local
 ```
 
 它抽查 `/healthz`、若干匿名请求 401、有效令牌和 `?token=` 不能打开 API 路由；
