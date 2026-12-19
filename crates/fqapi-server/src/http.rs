@@ -184,9 +184,8 @@ pub(crate) fn is_media_path(path: &str) -> bool {
 }
 
 async fn dispatch_handler(State(state): State<AppState>, request: Request) -> Response {
-    let permit = match state.semaphore.clone().acquire_owned().await {
-        Ok(permit) => permit,
-        Err(_) => return json_error(StatusCode::SERVICE_UNAVAILABLE, "server is shutting down"),
+    let Ok(permit) = state.semaphore.clone().acquire_owned().await else {
+        return json_error(StatusCode::SERVICE_UNAVAILABLE, "server is shutting down");
     };
 
     let (parts, body) = request.into_parts();

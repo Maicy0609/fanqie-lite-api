@@ -1,6 +1,20 @@
 //! Binary entry point: parse configuration, prepare the data directory, start
 //! the core, then serve until SIGINT/SIGTERM.
 
+#![warn(
+    clippy::redundant_closure_for_method_calls,
+    clippy::map_unwrap_or,
+    clippy::manual_let_else,
+    clippy::redundant_else,
+    clippy::match_same_arms,
+    clippy::single_match_else,
+    clippy::uninlined_format_args,
+    clippy::redundant_clone,
+    clippy::cloned_instead_of_copied,
+    clippy::filter_map_next,
+    clippy::needless_pass_by_value,
+    clippy::manual_string_new
+)]
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;

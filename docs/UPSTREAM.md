@@ -353,12 +353,12 @@ done
 ```
 
 当前本地 `src/` 有 86 个文件：62 个 identical、20 个 deviates、4 个 local_only。
-`tests/` 有 25 个文件：16 个 identical、3 个 deviates、6 个 local_only；`testdata/` 6 个文件全部
+`tests/` 有 32 个文件：16 个 identical、3 个 deviates、13 个 local_only；`testdata/` 6 个文件全部
 identical。identical 合计 84 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
 not_ported 文件未进入本地 `src/`。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
-`11f463a9` 的 84 个一致文件，并登记 23 个偏离、5 个不搬、11 个本地独有
+`11f463a9` 的 84 个一致文件，并登记 23 个偏离、5 个不搬、18 个本地独有
 （`src/runtime/mod.rs`、`src/endpoints/account_write.rs`、`tests/account_write_contract.rs`、`tests/gzip_signature_input.rs`、`tests/series_batch_contract.rs`、`tests/paragraph_reviews_contract.rs`、`tests/book_series_comments_fallback.rs`、`tests/search_suggest_contract.rs`、`tests/sign_vectors.rs`、`src/endpoints/video/{cache_sweep,cenc_sample_entry}.rs`）；
 `scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
 在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
@@ -424,7 +424,7 @@ Phase 0 时 47 个源文件逐字节一致；Phase 2 之后 `server.rs` 与 `dev
 `server.rs` 的既有偏离，第 10 批重打了 `endpoints/video.rs` 的 `apply_cenc_index`。
 当时偏离文件仍是八个；随后 metrics 与技术债清理新增
 `upstream/mod.rs`、`upstream/playback_routes.rs`、`endpoints/base.rs` 三个 deviates，
-当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，短剧播放对齐（2026-12-19）新增 `sign/v5.rs` 与 2 个播放测试 deviates，签名向量测试（2026-12-19）新增 `sign/abogus.rs`、`sign/gorgon.rs` 2 个 deviates（仅抽确定性入口）与 1 个 local_only，当前 identical 84 / deviates 23 / local_only 11。
+当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，短剧播放对齐（2026-12-19）新增 `sign/v5.rs` 与 2 个播放测试 deviates，签名向量测试（2026-12-19）新增 `sign/abogus.rs`、`sign/gorgon.rs` 2 个 deviates（仅抽确定性入口）与 1 个 local_only，当前 identical 84 / deviates 23 / local_only 18。
 ---
 
 ## 4. Phase 0 验证记录

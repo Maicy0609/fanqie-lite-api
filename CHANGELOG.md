@@ -11,6 +11,8 @@
 
 ### Added
 
+- **CI 剩余项落地**：确定性种子 fuzz 式测试覆盖未受信解析器（gunzip 上限、decrypt_upstream、query/id 解析、JSON helper，`tests/parser_fuzz.rs`，无新依赖）；响应形状 fixture 回放（search_tabs、rank 两层 book_data、comment cursor、ugc 段评回退、大写错误信封，`tests/response_fixtures.rs` + `tests/fixtures/`）；账号域服务端全链集成（HTTP 鉴权→dispatch→账号 handler→mock 上游，shelf/add 与 recommend）；server crate 启用 clippy pedantic 子集（12 条低噪 lint，lib+bins）。基线 identical 84 / deviates 23 / local_only 18。
+
 - **Cookie 个性化推荐扩到 channels / series-feed**：新增 `POST /api/v1/account/fanqie/recommend/channels` 与 `.../recommend/series-feed`（`cell_id` 必填），参数分别镜像 channel_tabs / series_feed handler、仅多 Cookie 头；2026-12-19 实测跨条件 Jaccard 0.026 / 0.067。文档路径 76→78。
 - **分组移动 shelf/update 真实验证**（2026-12-19，移组后恢复基线）：`group_name` 必填且可新建分组；只带 `group_id` 返回 code=0 但落入未分组，实现层改为本地 400 拒绝。新建的空测试分组实体留在账号上。
 

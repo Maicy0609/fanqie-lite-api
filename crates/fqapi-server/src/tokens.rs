@@ -50,7 +50,7 @@ impl TokenStore {
         if candidate.is_empty() {
             return false;
         }
-        let added = self.added.read().map(|t| t.clone()).unwrap_or_default();
+        let added = self.added.read().map_or_default(|t| t.clone());
         let mut matched = false;
         for known in self.bootstrap.iter().chain(added.iter()) {
             matched |= constant_time_eq(known.as_bytes(), candidate.as_bytes());
@@ -59,7 +59,7 @@ impl TokenStore {
     }
 
     pub fn list(&self) -> Vec<TokenView> {
-        let added = self.added.read().map(|t| t.clone()).unwrap_or_default();
+        let added = self.added.read().map_or_default(|t| t.clone());
         self.bootstrap
             .iter()
             .map(|value| TokenView {
@@ -78,7 +78,7 @@ impl TokenStore {
         if value.len() < MIN_LEN {
             return Err(format!("令牌至少 {MIN_LEN} 个字符"));
         }
-        if value.chars().any(|c| c.is_control()) {
+        if value.chars().any(char::is_control) {
             return Err("令牌不能包含控制字符".to_string());
         }
         if self.contains(value) {
@@ -155,7 +155,7 @@ fn read_tokens(path: &Path) -> Vec<String> {
     value
         .get("tokens")
         .and_then(|tokens| tokens.as_array())
-        .map(|tokens| {
+        .map_or_default(|tokens| {
             tokens
                 .iter()
                 .filter_map(|token| token.as_str())
@@ -163,7 +163,6 @@ fn read_tokens(path: &Path) -> Vec<String> {
                 .map(str::to_string)
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// The token file is a credential store; keep it off other accounts.

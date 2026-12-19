@@ -60,7 +60,7 @@ impl Metrics {
             let mut map = self
                 .by_status
                 .lock()
-                .unwrap_or_else(|error| error.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             *map.entry(status).or_insert(0) += 1;
         }
         self.count.fetch_add(1, Ordering::Relaxed);
@@ -72,7 +72,7 @@ impl Metrics {
         let by_status = self
             .by_status
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         (
             by_status,
@@ -118,7 +118,9 @@ fn cache_probe_slot() -> &'static Mutex<Option<(Instant, CacheStats)>> {
 pub fn cache_stats() -> Option<CacheStats> {
     let dir = fqapi_core::runtime::media_cache_dir()?;
     let slot = cache_probe_slot();
-    let mut guard = slot.lock().unwrap_or_else(|error| error.into_inner());
+    let mut guard = slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((at, stats)) = guard.as_ref() {
         if at.elapsed() < CACHE_PROBE_TTL {
             return Some(*stats);
