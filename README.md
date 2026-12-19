@@ -105,7 +105,13 @@ curl -s -H "Authorization: Bearer $T" \
   `passport_csrf_token`），实测可用于书架/进度/个性化/段评发表全部账号功能，
   不需要另一套 App 凭证。写接口 CSRF 头名是 `x-tt-passport-csrf-token`
   （服务端自动提取；`x-secsdk-csrf-token` 单独或双头并存均 403）。
-- **引导填入**：打开管理页 `/admin` 登录，页面「番茄 Cookie」区有获取步骤，
+- **专用登录窗口（推荐）**：运行 `fqapi-server login`，它用本机 Chrome/Edge
+  以独立 profile（`<data-dir>/browser-profile`）打开 fanqienovel.com，你正常
+  登录（网页登录页内可扫码），后端经 CDP 检测到登录态后自动加密保存并关闭
+  窗口，不用开 DevTools 复制。profile 会保留，Cookie 快过期时
+  `fqapi-server login --renew` 无头重开同一 profile 静默续期；登录态失效则
+  重新跑 `login`。找不到浏览器时用 `--browser <path>` 或 `FQ_BROWSER` 指定。
+- **手动粘贴（兜底）**：打开管理页 `/admin` 登录，页面「番茄 Cookie」区有获取步骤，
   粘贴整串（或请求头 `Cookie: ...` 整行）保存即可。保存后以 pool key
   加密落盘 `<data-dir>/cookie.enc`（Unix `0600`），管理页永不回显、只显示
   是否已保存/是否含 CSRF；可随时删除。
@@ -122,7 +128,8 @@ data/
 ├─ config/device_pool.json  # 设备池；首次保存后出现，有密钥时 AES-256-CBC + HMAC-SHA256 加密
 ├─ pool.key                 # 池加密密钥（64 hex 字符；外部注入时可不存在）
 ├─ tokens.json              # 管理页添加的运行时令牌（明文 JSON；启动参数令牌不落盘）
-├─ cookie.enc               # 管理页保存的番茄 Cookie（pool key 加密；未保存时不存在）
+├─ cookie.enc               # 保存的番茄 Cookie（pool key 加密；未保存时不存在）
+├─ browser-profile/         # login 子命令的专用浏览器 profile（保留供 --renew 静默续期）
 ├─ src/                     # 媒体缓存及 .cachefmt-v2* 迁移标记
 ├─ rust.log                 # 核心日志，1 MiB 轮转
 └─ rust.log.1               # 上一份核心日志（轮转后出现）
