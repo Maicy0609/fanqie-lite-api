@@ -400,6 +400,18 @@ pub fn generate_a_bogus(url_search_params: &str, user_agent: &str) -> String {
     let random_part = ab_generate_random_str(&mut rng);
     let start = crate::timeutil::now_millis();
     let end = crate::timeutil::now_millis();
+    generate_a_bogus_at(url_search_params, user_agent, &random_part, start, end)
+}
+
+/// Deterministic variant used by tests: caller supplies the 12 random prefix
+/// bytes and the start/end millisecond timestamps.
+pub fn generate_a_bogus_at(
+    url_search_params: &str,
+    user_agent: &str,
+    random_part: &[u8],
+    start: i64,
+    end: i64,
+) -> String {
     let encrypted_part = ab_generate_rc4_bb_str(
         url_search_params,
         user_agent,
@@ -410,7 +422,7 @@ pub fn generate_a_bogus(url_search_params: &str, user_agent: &str) -> String {
         end,
     );
 
-    let mut result = random_part;
+    let mut result = random_part.to_vec();
     result.extend_from_slice(&encrypted_part);
     format!("{}=", ab_result_encrypt(&result, "s4"))
 }

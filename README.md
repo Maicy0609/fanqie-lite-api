@@ -289,7 +289,7 @@ api.media_url("/src/img_abc.jpg")   # 自动带上 ?token=
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked             # 当前基线 464 passed（2 ignored）
+cargo test --workspace --locked             # 当前基线 472 passed（2 ignored）
 python scripts/check_api_doc.py
 python scripts/check_upstream_blobs.py
 cd clients/python && python -m unittest

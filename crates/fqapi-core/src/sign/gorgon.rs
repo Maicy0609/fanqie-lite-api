@@ -70,8 +70,16 @@ pub(crate) fn generate_v5_gorgon(query: &str, body: &[u8], ts: u32, nonce: u16) 
 // the emitted bytes, so the lint is silenced deliberately rather than "fixed".
 #[allow(clippy::eq_op)]
 pub fn generate_x_gorgon(param: &str) -> String {
-    let ts = crate::timeutil::now_secs();
-    let time_bytes = (ts as u32).to_be_bytes();
+    let ts = crate::timeutil::now_secs() as u32;
+    let rnd: [u8; 2] = rand::thread_rng().gen();
+    generate_x_gorgon_at(param, ts, rnd)
+}
+
+/// Deterministic variant used by tests: caller supplies the timestamp and
+/// the two random bytes embedded in the output prefix / key schedule.
+#[allow(clippy::eq_op)]
+pub fn generate_x_gorgon_at(param: &str, ts: u32, rnd: [u8; 2]) -> String {
+    let time_bytes = ts.to_be_bytes();
 
     let mut hasher = Md5::new();
     hasher.update(param.as_bytes());
@@ -85,7 +93,6 @@ pub fn generate_x_gorgon(param: &str) -> String {
 
     let mut table: Vec<i64> = (0..256i64).collect();
 
-    let rnd: [u8; 2] = rand::thread_rng().gen();
     let r1 = rnd[0] as i64;
     let r2 = rnd[1] as i64;
     let key = [74i64, 0, 22, r2, 71, 108, 0, r1];

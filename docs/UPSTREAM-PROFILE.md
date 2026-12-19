@@ -141,7 +141,7 @@ V5 播放签名：
 | 层 | 命令 | 能证明什么 |
 |---|---|---|
 | 签名算法 | `cargo test --test crypto_vectors` | 算法与黄金向量一致（材料被轮换时这里仍绿） |
-| 契约 | `cargo test --workspace --locked` | 当前基线 464 passed / 2 ignored + mock 上游的门/重试/回退行为 |
+| 契约 | `cargo test --workspace --locked` | 当前基线 472 passed / 2 ignored + mock 上游的门/重试/回退行为 |
 | 文档契约 | `python scripts/check_api_doc.py` | 文档路径片段、参数名与注册关系的结构性检查；不证明默认值、响应字段或鉴权语义 |
 | 上游锚点 | `python scripts/check_upstream_blobs.py` | 与 `11f463a9` 逐字节一致的文件没被偷偷改过 |
 | 上游漂移 | `python scripts/check_upstream_core.py` | 上游预编译核心有没有被替换（手动、需网络） |

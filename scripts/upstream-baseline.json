@@ -48,9 +48,7 @@
     "src/error.rs": "ea6fd794ea9ac2e44020a3b58e1e4bb4ead88545",
     "src/filter.rs": "6f7eed5c2d811de2d701e6511c1ff63204a442dc",
     "src/json.rs": "d1ec166b680c1c45ced42c3600205ea933367a5c",
-    "src/sign/abogus.rs": "e823a201ea03b943cc1872d0350a53ca096f07d1",
     "src/sign/argus.rs": "120b96cf26c1fdca3cbebc20d4588f19c272efc6",
-    "src/sign/gorgon.rs": "e01d8ad1aed89620d44e0c67519bf61b453ca688",
     "src/sign/ladon.rs": "0e31c822740d5a8ca00861732a8e10dff631ee36",
     "src/sign/mod.rs": "6ffad524feca504827448fb0ecdc748da9c5bfc5",
     "src/sign/protobuf.rs": "f720136aac900ffab189c9c5a70fb5be533f1fd4",
@@ -112,6 +110,8 @@
     "src/lib.rs",
     "src/network.rs",
     "src/server.rs",
+    "src/sign/abogus.rs",
+    "src/sign/gorgon.rs",
     "src/sign/v5.rs",
     "src/upstream/mod.rs",
     "src/upstream/playback_routes.rs",
@@ -135,6 +135,7 @@
     "tests/gzip_signature_input.rs",
     "tests/paragraph_reviews_contract.rs",
     "tests/search_suggest_contract.rs",
-    "tests/series_batch_contract.rs"
+    "tests/series_batch_contract.rs",
+    "tests/sign_vectors.rs"
   ]
 }
