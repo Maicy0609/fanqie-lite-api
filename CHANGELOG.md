@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
 ### Security
 
 - **依赖补丁升级关闭两个真实可达漏洞**：`webpki-roots`/`webpki-root-certs` 1.0.9→1.0.12、`rustls-webpki` 0.103.15→0.103.17，移除含已公开中间私钥的 emSign 根（RUSTSEC-2026-0381/0382/0383，上游 TLS 验证可被伪造证书）；`serde_json` 1.0.151→1.0.157，修复特制 RawValue 嵌套 payload 解析不可信上游 JSON 时绕过深度限制的栈溢出（RUSTSEC-2026-0650）。同 semver 定向升级，未顺带升无关依赖。
@@ -19,7 +21,7 @@
 
 ### Added
 
-- **实验性账号写 + Cookie 个性化推荐（默认关闭）**：`--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 开启后新增 6 条账号域路由——书架 add/delete/update（分组）、进度同步、评论发表（四元组须显式给出，无猜测默认值）、个性化首页推荐（只读，参数与 homepage 一致仅多 Cookie 头）。关时 403，`--no-account-routes` 一并关闭，`--anonymous-read` 绝不放行；参数本地严格校验超界 400 不透传，写操作本地限速防批量/高频。**真实写操作从未执行验证**，配方证据/合规要求/个性化只读验证（带 Cookie 条目 111 vs 不带 101，证据弱-中）见 `docs/ACCOUNT-WRITE-API.md`。文档路径 76 条，dispatch/endpoints-mod 等成为登记偏离（identical 89 / deviates 18 / local_only 9）。
+- **实验性账号写 + Cookie 个性化推荐（默认关闭）**：`--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 开启后新增 6 条账号域路由——书架 add/delete/update（分组）、进度同步、评论发表（四元组须显式给出，无猜测默认值）、个性化首页推荐（只读，参数与 homepage 一致仅多 Cookie 头）。关时 403，`--no-account-routes` 一并关闭，`--anonymous-read` 绝不放行；参数本地严格校验超界 400 不透传，写操作本地限速防批量/高频。书架 add/delete 与进度同步已于 2026-12-19 真实账号最小验证并恢复原样（正确 CSRF 头 `x-tt-passport-csrf-token`、delete 须带 aid/version query、进度 `read_progress`/`genre_type` 透传）；个性化推荐多轮对照证实信号强（无 Cookie 轮间 Jaccard 1.000、带 Cookie 跨条件 0.000–0.022）；分组移动与评论发表未真实验证。详见 `docs/ACCOUNT-WRITE-API.md`。文档路径 76 条，dispatch/endpoints-mod 等成为登记偏离（identical 89 / deviates 18 / local_only 9）。
 - **段评正文 `GET /api/v1/chapters/{item_id}/paragraphs/{para_id}/comments`**：直查官方 comment/list（group_type=15、comment_source=2、comment_type=1、server_channel=38、para_index=段落 ID），必填 `book_id`/`item_version`，分页靠 `cursor`；2026-12-13 真实验证（para 13 total=34 与 idea 计数 map 一致）。旧 `paragraphs/{n}/reviews|short-reviews` 仍回计数 map，API.md 已改对真实语义。comments.rs 由此成为登记偏离。
 - **搜索联想 `GET /api/v1/search/suggest?q=`**：冻结基线只有路由名无 handler，2026-12-13 候选试探命中上游 `GET /reading/bookapi/search/suggest/v?q=`（`predict/v` 两参数名均 500、`suggest/v?keyword=` 回 100103），现已实现，未实现路径只剩 articles。search.rs 由此成为登记偏离。
 
