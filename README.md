@@ -12,7 +12,7 @@
 
 > 本段随版本及时更新，反映当前 master 的实际能力（78 条文档路径，明细见 [`docs/API.md`](docs/API.md)）。
 
-- **小说**：搜索（含联想词 suggest）、详情、目录、正文解密、章节摘要、本章说
+- **小说**：搜索（含联想词 suggest）、详情、目录、正文（aid=8662 全信封签名主路径，空 body/110 时自动回退 full/novel）、批量章节 batch、章节摘要、本章说
 - **短剧**：剧集详情与批量详情、取流（CDN 地址 + `key_hex`，或服务端下载解密缓存）、剧评
 - **漫画 / 听书**：漫画图片解密缓存；音频播放、音色列表与时间点；另有书旗（Shuqi）独立源
 - **评论**：段评正文、书评、剧评、回复列表、点赞；上游 comment/list 故障（Code=110001）时段评/书评/剧评自动回退 ugc 接口
@@ -34,7 +34,7 @@
 | [`crates/fqapi-core`](crates/fqapi-core) | 移植的核心库：签名、设备池、上游请求、解密、端点分发（`publish = false`，不发布 crates.io） |
 | [`crates/fqapi-server`](crates/fqapi-server) | HTTP 外壳，产出二进制 `fqapi-server`：鉴权、管理页、健康/指标、配置 |
 
-另有 `clients/python/` 参考客户端、`deploy/` Docker 示例、`docs/` 接口与运维手册。
+另有 `clients/python/` 参考客户端、`deploy/` Docker 示例、`docs/` 接口与运维手册；代理/贡献者先读 [`AGENTS.md`](AGENTS.md)。
 
 ## 环境要求
 
