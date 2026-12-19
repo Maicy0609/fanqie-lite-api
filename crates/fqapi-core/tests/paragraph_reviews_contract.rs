@@ -134,3 +134,61 @@ async fn paragraph_reviews_requires_book_id_and_item_version() {
     .await;
     assert_eq!(resp.status, 400);
 }
+
+/// comment/list 回 110001 错误信封时自动回退 ugc idea comment_list，
+/// offset/sort/count 透传，响应 data.comments[] 透传。
+#[tokio::test]
+async fn paragraph_reviews_falls_back_to_ugc_on_110001() {
+    let upstream = MockUpstream::start(|req| {
+        if req.path.contains("idea/comment_list") {
+            MockReply::json(json!({
+                "code": 0,
+                "data": {"comments": [{"comment_id": "9", "comment_pos": {"para_index": 13}}]},
+            }))
+        } else {
+            MockReply::json(json!({
+                "BaseResp": {"StatusCode": 110001, "StatusMessage": "unknown error"},
+                "Code": 110001, "Message": "未知异常",
+            }))
+        }
+    })
+    .await;
+    let dir = TempDir::new("paragraph-reviews-fallback");
+    let server = build_server(&dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
+    let resp = dispatch(
+        &server,
+        &request(
+            "/api/v1/chapters/7053115354226098719/paragraphs/13/comments",
+            "book_id=7052671314246503454&item_version=v1&count=5&offset=10&sort=2",
+        ),
+    )
+    .await;
+    assert_eq!(resp.status, 200);
+    let value: Value =
+        serde_json::from_slice(&resp.into_bytes().await.expect("body")).expect("json");
+    assert_eq!(value["code"], json!(0));
+    assert_eq!(value["data"]["comments"][0]["comment_id"], json!("9"));
+    let requests: Vec<_> = upstream
+        .requests()
+        .into_iter()
+        .filter(|r| !is_identity_setup(r))
+        .collect();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].method, "GET");
+    assert_eq!(requests[1].path, "/reading/ugc/idea/comment_list/v/");
+    for pair in [
+        "book_id=7052671314246503454",
+        "item_id=7053115354226098719",
+        "para_index=13",
+        "count=5",
+        "offset=10",
+        "sort=2",
+    ] {
+        assert!(
+            requests[1].query.contains(pair),
+            "query {} missing {pair}",
+            requests[1].query
+        );
+    }
+    upstream.shutdown();
+}

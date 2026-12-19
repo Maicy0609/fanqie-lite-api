@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **段评正文回退**：上游 comment/list 整面返回 Code=110001（2026-12-19 实测，书评/剧评同病）时，段评正文路由自动回退 `GET /reading/ugc/idea/comment_list/v/`（book_id/item_id/para_index/item_version/count/offset/sort，沙箱实测 code=0 返回 `data.comments[]`）；回退响应透传，形状与 comment/list 不同，API.md 已注明。书评/剧评无已证回退路径，未做。
+
 ### Added
 
 - **CI 新增 cargo audit 门禁**：`Cargo.lock` 对照 RustSec advisory 库，已知漏洞即红，

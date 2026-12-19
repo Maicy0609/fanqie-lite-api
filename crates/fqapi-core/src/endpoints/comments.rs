@@ -13,6 +13,9 @@ use crate::endpoints::{Ctx, Params, Server};
 use crate::error::{ApiError, ApiResult};
 
 const BOOK_REVIEWS_PATH: &str = "/novel/commentapi/comment/list/";
+/// 段评回退（2026-12-19 实测）：comment/list 整面 Code=110001 时
+/// 回退 ugc idea comment_list，返回 data.comments[]。
+const IDEA_COMMENT_LIST_PATH: &str = "/reading/ugc/idea/comment_list/v/";
 const IDEA_LIST_PATH: &str = "/novel/commentapi/idea/list/";
 const COMMENT_REPLIES_PATH: &str = "/novel/commentapi/reply/list/";
 const CHAPTER_SUMMARY_PATH: &str = "/reading/reader/item_summary/mget/v";
@@ -1011,7 +1014,9 @@ fn handle_paragraph_reviews<'a>(
             int_default(&params.get_str("sort"), 1),
         ))?;
 
-        Upstream::new(ctx.up.clone())
+        let count = int_default(&params.get_str("count"), 20).clamp(1, 50);
+        let sort = int_default(&params.get_str("sort"), 1);
+        let primary = Upstream::new(ctx.up.clone())
             .json(&UpstreamRequestSpec {
                 mode: UpstreamMode::DeviceSigned,
                 method: Some("POST".to_string()),
@@ -1020,6 +1025,43 @@ fn handle_paragraph_reviews<'a>(
                 params: reading724_params(),
                 body: Some(body),
                 headers: dragon_read_json_headers(),
+                ..Default::default()
+            })
+            .await;
+        // comment/list 整面 110001（大写 Code 错误信封）时回退 ugc。
+        let failed = match &primary {
+            Ok(v) => {
+                v.get("Code").and_then(Value::as_i64).unwrap_or(0) != 0
+                    || v.get("code").and_then(Value::as_i64).unwrap_or(0) != 0
+            }
+            Err(_) => true,
+        };
+        if !failed {
+            return primary;
+        }
+        let mut qparams = reading724_params();
+        for (k, v) in [
+            ("book_id", book_id.clone()),
+            ("item_id", item_id.clone()),
+            ("para_index", para_id.to_string()),
+            ("item_version", item_version.clone()),
+            ("count", count.to_string()),
+            (
+                "offset",
+                int_default(&params.get_str("offset"), 0).max(0).to_string(),
+            ),
+            ("sort", sort.to_string()),
+        ] {
+            set_param(&mut qparams, k, &v);
+        }
+        Upstream::new(ctx.up.clone())
+            .json(&UpstreamRequestSpec {
+                mode: UpstreamMode::DeviceSigned,
+                method: Some("GET".to_string()),
+                host: HOST_FQNOVEL.to_string(),
+                path: IDEA_COMMENT_LIST_PATH.to_string(),
+                params: qparams,
+                headers: dragon_read_headers(),
                 ..Default::default()
             })
             .await
