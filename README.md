@@ -107,8 +107,10 @@ curl -s -H "Authorization: Bearer $T" \
   （服务端自动提取；`x-secsdk-csrf-token` 单独或双头并存均 403）。
 - **扫码登录（推荐）**：管理页 `/admin`「番茄 Cookie」区点「扫码登录」
   （`POST /admin/api/cookie/login`），后端用本机 Chrome/Edge 以独立 profile
-  （`<data-dir>/browser-profile`）打开 fanqienovel.com，你正常登录（网页
-  登录页内可扫码），后端经 CDP 检测到登录态后自动加密保存并关闭窗口，
+  （`<data-dir>/browser-profile`）打开作家登录页
+  `fanqienovel.com/main/writer/login`，你正常登录（网页内可扫码），后端经
+  CDP 检测到登录态后自动加密保存并关闭窗口；启动等待与登录等待分开计时，
+  超时不会关掉你正在用的窗口，再次点「扫码登录」会复用该窗口继续检测，
   不用开 DevTools 复制；进度在管理页状态与 `/admin/api/state` 的
   `cookie.login`。profile 会保留，Cookie 快过期时点「静默续期」无头重开
   同一 profile 刷新；登录态失效则重新扫码。找不到浏览器时用 `FQ_BROWSER`

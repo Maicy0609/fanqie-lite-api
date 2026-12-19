@@ -11,6 +11,8 @@
 
 ### Fixed
 
+- **扫码登录超时误杀窗口修复**：登录页改作家登录页 `fanqienovel.com/main/writer/login`；浏览器启动（调试端口）等待与登录等待分开计时（启动上限 30 秒→180 秒），超时不再 kill 用户正在输入的窗口，再次触发复用旧窗口继续检测；profile 被旧进程锁定时先探活复用、清 stale 进程/锁文件，清理不掉给出中文引导；Windows profile 路径剥 `\\?\` verbatim 前缀（LevelDB LOCK 诱因）；stderr 状态消息截断。
+
 - **扫码登录 Windows 不弹窗修复**：浏览器发现 Chrome 优先于 Edge（LOCALAPPDATA/USERPROFILE 兜底）、子进程退出快速失败、调试端口 30 秒上限、stderr 落日志并带入状态消息、profile 绝对路径、running 状态显示浏览器路径与 pid。
 
 - **管理页手机端修复与文案精简**：响应式布局（安全区、表格横滚、标题与状态不再挤压、触摸目标加大），说明改为折叠/分步卡片、只留短句；无头浏览器手机/平板/PC 三档截图冒烟。
