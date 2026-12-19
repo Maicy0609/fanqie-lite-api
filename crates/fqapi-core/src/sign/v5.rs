@@ -575,6 +575,7 @@ fn anonymous_medusa_token(nonce: &str) -> String {
 /// FLAGS (the lvguo/+216 value was `[0x44, 0x80, 0, …]`). The pooled doors
 /// used a slimmer legacy medusa until +217 unified them onto this shape;
 /// only `identity.device_id` is read, so pooled callers pass an empty egdi.
+#[allow(clippy::too_many_arguments)]
 fn anonymous_medusa(
     query_hash: &[u8; 32],
     body_md5: &[u8; 16],
@@ -583,6 +584,7 @@ fn anonymous_medusa(
     identity: &AnonymousV5Identity<'_>,
     state: &ProcessState,
     entropy: AnonymousEntropy,
+    version_name: &str,
 ) -> Result<String, String> {
     const FLAGS: [u8; 8] = [0; 8];
     const ENV_13: i64 = -2;
@@ -648,7 +650,7 @@ fn anonymous_medusa(
         string_field(8, CHANNEL),
         bytes_field(12, &device),
         bytes_field(13, &env_13),
-        string_field(14, VERSION_NAME),
+        string_field(14, version_name),
     ]);
     let nested = proto(
         &NESTED
@@ -663,7 +665,7 @@ fn anonymous_medusa(
         string_field(4, &app_id),
         string_field(5, identity.device_id),
         string_field(6, &license),
-        string_field(7, VERSION_NAME),
+        string_field(7, version_name),
         string_field(8, "v04.10.03-ml-android"),
         (9, Field::Sint(0x040a_0300)),
         bytes_field(10, &FLAGS),
@@ -953,8 +955,16 @@ pub(crate) fn sign_anonymous_playback_v5(
             continue;
         }
         let entropy = anonymous_entropy();
-        let medusa =
-            anonymous_medusa(&query_hash, &body_md5, ts, now_ms, identity, state, entropy)?;
+        let medusa = anonymous_medusa(
+            &query_hash,
+            &body_md5,
+            ts,
+            now_ms,
+            identity,
+            state,
+            entropy,
+            VERSION_NAME,
+        )?;
         let url = format!("{base}?{query}");
         let headers = vec![
             ("x-khronos".to_string(), ts.to_string()),
@@ -1038,6 +1048,7 @@ fn sign_v5_request(
             },
             state,
             entropy,
+            VERSION_NAME,
         )?;
         let url = format!("{base}?{query}");
         // +217 full envelope: the pooled doors gained real x-gorgon /
@@ -1077,6 +1088,66 @@ fn sign_v5_request(
     }
 
     Err("V5 playback signing could not find the branch-12 ticket".to_string())
+}
+
+/// Chapter-content envelope (2026-12-19 live-verified): since 2026-12-10 the
+/// reader/full and batch_full doors answer empty body / code=110 unless the
+/// request carries the native x-helios/x-medusa pair under the aid=8662
+/// profile (version 7.4.5.32 pairing with medusa field21=312, channel
+/// vivo_8662_64). Profile facts cross-checked against superhuluwa/hongguoTV
+/// (GPL-3.0) and POf-L/Fanqie-novel-Downloader public issues; implementation
+/// reuses our own anonymous_medusa with the 7.4.5.32 version name.
+pub fn chapter_envelope_url(
+    url: &str,
+    body: &[u8],
+    device_id: &str,
+) -> Result<(String, Vec<(String, String)>), String> {
+    let now_ms = crate::timeutil::now_millis();
+    let ts = u32::try_from(now_ms / 1000).map_err(|_| "ts range".to_string())?;
+    let body_md5 = md5_bytes(body);
+    for offset in 0..4096i64 {
+        let ticket = now_ms + offset;
+        let mut new_url = url.to_string();
+        if let Some(pos) = new_url.find("_rticket=") {
+            let rest = &new_url[pos + 9..];
+            let end = rest.find('&').map(|i| pos + 9 + i).unwrap_or(new_url.len());
+            new_url.replace_range(pos + 9..end, &ticket.to_string());
+        } else {
+            new_url.push_str(&format!("&_rticket={ticket}"));
+        }
+        let q = new_url.split('?').nth(1).unwrap_or("").to_string();
+        let query_hash = sm3_hash(q.as_bytes());
+        if branch_iv(&query_hash, &body_md5, ts) & 15 != 12 {
+            continue;
+        }
+        let state = process_state(now_ms);
+        let entropy = anonymous_entropy();
+        let medusa = anonymous_medusa(
+            &query_hash,
+            &body_md5,
+            ts,
+            now_ms,
+            &AnonymousV5Identity {
+                device_id,
+                install_id: "",
+                cdid: "",
+                egdi: "",
+            },
+            state,
+            entropy,
+            "7.4.5.32",
+        )?;
+        let headers = vec![
+            (
+                "x-gorgon".to_string(),
+                super::gorgon::generate_v5_gorgon(&q, body, ts, entropy.gorgon),
+            ),
+            ("x-helios".to_string(), helios(ts, entropy.helios)),
+            ("x-medusa".to_string(), medusa),
+        ];
+        return Ok((new_url, headers));
+    }
+    Err("no branch ticket".to_string())
 }
 
 #[cfg(test)]
@@ -1349,6 +1420,7 @@ mod tests {
                 medusa_nonce: 0x99aabbcc,
                 packed: 0xddeeff00,
             },
+            VERSION_NAME,
         )
         .expect("anonymous medusa");
         assert_eq!(

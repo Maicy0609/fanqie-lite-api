@@ -25,6 +25,8 @@
 
 ### Fixed
 
+- **章节正文/batch 恢复**：2026-12-10 起 reader/full 与 batch_full 要求 aid=8662 画像 + 原生 x-helios/x-medusa 信封（7.4.5.32 与 medusa field21=312 配对、channel vivo_8662_64），旧 aid=1967 袋回空 body/code=110。单章与 batch 改走 sinfonlinec 8662 袋 + 全信封，2026-12-19 沙箱实测 code=0 正文（crypt_status=2 明文）；多章 batch 上游仍回 content="Invalid"，如实透传。画像事实引 superhuluwa/hongguoTV（GPL-3.0）与 POf-L 公开 Issue，代码自写复用 anonymous_medusa。
+
 - **段评正文回退**：上游 comment/list 整面返回 Code=110001（2026-12-19 实测，书评/剧评同病）时，段评正文路由自动回退 `GET /reading/ugc/idea/comment_list/v/`（book_id/item_id/para_index/item_version/count/offset/sort，沙箱实测 code=0 返回 `data.comments[]`）；回退响应透传，形状与 comment/list 不同，API.md 已注明。书评/剧评随后同日实测回退 `GET /reading/ugc/novel_comment/book/v/`（series_id 作 book_id 同样 code=0，`data.comment[]` 透传、offset 分页），已一并落地。
 
 ### Added

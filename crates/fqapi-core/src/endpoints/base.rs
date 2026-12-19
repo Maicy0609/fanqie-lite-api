@@ -36,6 +36,7 @@ pub struct UpstreamRequestSpec {
     pub body: Option<Vec<u8>>,
     pub headers: Vec<(String, String)>,
     pub pin_device: String,
+    pub chapter_envelope: bool,
 }
 
 impl Default for UpstreamRequestSpec {
@@ -50,6 +51,7 @@ impl Default for UpstreamRequestSpec {
             body: None,
             headers: Vec::new(),
             pin_device: String::new(),
+            chapter_envelope: false,
         }
     }
 }
@@ -84,6 +86,7 @@ impl Upstream {
             body: spec.body.clone(),
             headers: spec.headers.clone(),
             no_sign: spec.mode == UpstreamMode::NoSign,
+            chapter_envelope: spec.chapter_envelope,
             pin: if spec.pin_device.is_empty() {
                 None
             } else {
