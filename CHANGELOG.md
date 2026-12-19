@@ -11,11 +11,11 @@
 
 ### Fixed
 
-- **正文回退**（2026-12-19 上游默认正文面空 body / batch code=110）：单章自动回退 chapters/full（带 book_id）或图文 DH；batch 带 book_id 用 full/mget 替代并映射回 batch 形状。`endpoints/content.rs` 与快照测试成为登记偏离（identical 82 / deviates 25）。
+- **正文回退**（2026-12-19 上游默认正文面空 body / batch code=110）：单章自动回退 chapters/full（带 book_id）或图文 DH；batch 带 book_id 用 full/mget 替代并映射回 batch 形状。`endpoints/content.rs` 与快照测试成为登记偏离（identical 81 / deviates 26，整合 745 信封后）。
 
 ### Added
 
-- **CI 剩余项落地**：确定性种子 fuzz 式测试覆盖未受信解析器（gunzip 上限、decrypt_upstream、query/id 解析、JSON helper，`tests/parser_fuzz.rs`，无新依赖）；响应形状 fixture 回放（search_tabs、rank 两层 book_data、comment cursor、ugc 段评回退、大写错误信封，`tests/response_fixtures.rs` + `tests/fixtures/`）；账号域服务端全链集成（HTTP 鉴权→dispatch→账号 handler→mock 上游，shelf/add 与 recommend）；server crate 启用 clippy pedantic 子集（12 条低噪 lint，lib+bins）。基线 identical 82 / deviates 25 / local_only 18（与正文回退分支整合后）。
+- **CI 剩余项落地**：确定性种子 fuzz 式测试覆盖未受信解析器（gunzip 上限、decrypt_upstream、query/id 解析、JSON helper，`tests/parser_fuzz.rs`，无新依赖）；响应形状 fixture 回放（search_tabs、rank 两层 book_data、comment cursor、ugc 段评回退、大写错误信封，`tests/response_fixtures.rs` + `tests/fixtures/`）；账号域服务端全链集成（HTTP 鉴权→dispatch→账号 handler→mock 上游，shelf/add 与 recommend）；server crate 启用 clippy pedantic 子集（12 条低噪 lint，lib+bins）。基线 identical 81 / deviates 26 / local_only 18（与正文回退及 745 信封整合后）。
 
 - **Cookie 个性化推荐扩到 channels / series-feed**：新增 `POST /api/v1/account/fanqie/recommend/channels` 与 `.../recommend/series-feed`（`cell_id` 必填），参数分别镜像 channel_tabs / series_feed handler、仅多 Cookie 头；2026-12-19 实测跨条件 Jaccard 0.026 / 0.067。文档路径 76→78。
 - **分组移动 shelf/update 真实验证**（2026-12-19，移组后恢复基线）：`group_name` 必填且可新建分组；只带 `group_id` 返回 code=0 但落入未分组，实现层改为本地 400 拒绝。新建的空测试分组实体留在账号上。
@@ -30,6 +30,8 @@
 - **API.md 文档契约批量补齐**（只改文档）：书评/剧评分页改记 cursor（offset 不生效）、点赞改记 liked/target_type/book_id（series_id 不生效）、videos/detail 占位符更正为 series_id、首页榜单目录链、detail/video_data 透传字段、tone_id 缺省差异、share 参数、timepoints req_type 与错误码、书旗 data.path 语义、series-feed 分页。
 
 ### Fixed
+
+- **章节正文/batch 恢复**：2026-12-10 起 reader/full 与 batch_full 要求 aid=8662 画像 + 原生 x-helios/x-medusa 信封（7.4.5.32 与 medusa field21=312 配对、channel vivo_8662_64），旧 aid=1967 袋回空 body/code=110。单章与 batch 改走 sinfonlinec 8662 袋 + 全信封，2026-12-19 沙箱实测 code=0 正文（crypt_status=2 明文）；多章 batch 上游仍回 content="Invalid" 时，带 book_id 自动回退 full/mget 兜底（无 book_id 如实透传）；单章空 body/code 非零同样保留 full/novel 回退。画像事实引 superhuluwa/hongguoTV（GPL-3.0）与 POf-L 公开 Issue，代码自写复用 anonymous_medusa。
 
 - **段评正文回退**：上游 comment/list 整面返回 Code=110001（2026-12-19 实测，书评/剧评同病）时，段评正文路由自动回退 `GET /reading/ugc/idea/comment_list/v/`（book_id/item_id/para_index/item_version/count/offset/sort，沙箱实测 code=0 返回 `data.comments[]`）；回退响应透传，形状与 comment/list 不同，API.md 已注明。书评/剧评随后同日实测回退 `GET /reading/ugc/novel_comment/book/v/`（series_id 作 book_id 同样 code=0，`data.comment[]` 透传、offset 分页），已一并落地。
 

@@ -105,6 +105,7 @@ pub struct UpstreamRequest {
     pub body: Option<Vec<u8>>,
     pub headers: Vec<(String, String)>,
     pub no_sign: bool,
+    pub chapter_envelope: bool,
     pub pin: Option<PinnedDevice>,
 }
 
@@ -418,6 +419,16 @@ impl UpstreamClient {
             let mut attempt = req.clone();
             attempt.url = substitute_device(&req.url, &dev);
             attempt.pin = None;
+            if attempt.chapter_envelope {
+                if let Ok((u, h)) = crate::sign::v5::chapter_envelope_url(
+                    &attempt.url.clone(),
+                    attempt.body.as_deref().unwrap_or(&[]),
+                    &dev.device_id,
+                ) {
+                    attempt.url = u;
+                    attempt.headers.extend(h);
+                }
+            }
 
             match self
                 .do_resp_with_transient_retry(
@@ -509,6 +520,7 @@ impl UpstreamClient {
                         body: Some(body.to_vec()),
                         headers: signed.headers,
                         no_sign: true,
+                        chapter_envelope: false,
                         pin: None,
                     })
                 },
@@ -601,6 +613,7 @@ impl UpstreamClient {
                 body: None,
                 headers: signed.headers,
                 no_sign: true,
+                chapter_envelope: false,
                 pin: None,
             };
             let send = self.do_resp_with_transient_retry(
@@ -734,6 +747,7 @@ impl UpstreamClient {
                     body: Some(body.to_vec()),
                     headers: signed.headers,
                     no_sign: true,
+                    chapter_envelope: false,
                     pin: None,
                 })
             },

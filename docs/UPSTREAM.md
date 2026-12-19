@@ -269,7 +269,7 @@ committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #5
 重新生成 baseline 需要维护者本地的 `11f463a9` 快照。日常验证只依赖仓库内的
 `scripts/upstream-baseline.json` 与 `scripts/check_upstream_blobs.py`，不需要上游检出。
 
-**当前判断标准**：完整门禁通过，82 个登记为 identical 的文件仍与基线一致，偏离、
+**当前判断标准**：完整门禁通过，81 个登记为 identical 的文件仍与基线一致，偏离、
 未搬运与本地独有文件均已分类。`tests/` 已包含本地独有的 gzip 签名输入测试，
 不能再要求整个 `tests/` 与上游逐字节一致。
 
@@ -335,6 +335,7 @@ committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #5
 | 独立维护 | `src/upstream/playback_routes.rs`、`src/upstream/mod.rs`、`tests/playback_recovery.rs` | 修负载敏感 flaky（2026-12-19）：播放门时钟新增测试专用确定性模式（每读一次前进 1ms，`use_deterministic_clock_for_tests`，生产永不启用），`reset_state_for_tests` 同步重定基；集成测试 `exclusive()` 显式启用。失败先后顺序保留（后失败时间戳更大），但冷却窗口不再随宿主机真实耗时过期 | 无（生产仍走真实单调时钟；仅测试进程内的门冷却判定改为确定性） |
 
 | 独立维护 | `src/sign/v5.rs`、`src/endpoints/video.rs`、`tests/playback_recovery.rs`、`tests/video_codec_gate.rs` | 短剧播放对齐 Novel Sound core +217（2026-12-19，预编译 core 字符串 diff + 反汇编逐字段实证）：V5 UA `com.phoenix.read/73932`→`74332`（与 query 版本 7.4.3.32/74332 对齐）；model 门 path `/novel/player/video_model/v1/`→`/novel/player/multi_video_model/v1/`，pooled 门 query `resolution`/`dpi` `1312*2848`/`480`→`1920*1080`/`280`（+217 中旧串消失、与 anon 门共用常量，强推断）；model 门请求体由单集形（`video_id`/`content_type: 1004`、`video_platform: 3`、`source: 9`、`from_video_id`）改为 mixed-map 形（`mixed_video_id_map: {"1004": [vid]}`、`video_platform: 1024`，保留 `device_level: 3`，无 `dr_scene`/`disable_video_relate_book`），mock/单测同步；第三轮续查：pooled 门签名全信封化（新增真 x-gorgon/x-argus/x-ladon，aid 8662、argus license、大写 stub、install_id 进 bean field 16），anon argus/ladon 假值换真值，pooled medusa 扩成 anon enhanced 形且 FLAGS 改零（anon 同步），model host 顺序对调 c 先 a 后（`src/upstream/playback_routes.rs` 同步） | **有**：model 两门改走 multi 路径与 mixed-map 请求体且尝试顺序对调，五门签名信封与 medusa 形态变化，V5 请求 UA 版本段变化 |
+| 独立维护 | `src/endpoints/content.rs`、`src/upstream/client.rs`、`src/endpoints/base.rs`、`src/sign/v5.rs` | 章节信封（2026-12-19 实测）：reader/full 与 batch_full 改 aid=8662/7.4.5.32 袋（channel vivo_8662_64）+ x-gorgon/x-helios/x-medusa 全信封（medusa field21=312 与 74532 配对，anonymous_medusa 版本名参数化）；多章 batch 上游 content="Invalid" 透传。画像事实引 superhuluwa/hongguoTV（GPL-3.0）与 POf-L 公开 Issue，代码自写 | **有**：章节正文/batch 上游请求画像与签名头变化 |
 
 ### 3.4 与上游一致的源文件（逐字节一致）
 
@@ -353,12 +354,12 @@ done
 ```
 
 当前本地 `src/` 有 86 个文件：60 个 identical、22 个 deviates、4 个 local_only。
-`tests/` 有 32 个文件：16 个 identical、3 个 deviates、13 个 local_only；`testdata/` 6 个文件全部
-identical。identical 合计 82 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
+`tests/` 有 33 个文件：15 个 identical、4 个 deviates、14 个 local_only；`testdata/` 6 个文件全部
+identical。identical 合计 81 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
 not_ported 文件未进入本地 `src/`。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
-`11f463a9` 的 82 个一致文件，并登记 25 个偏离、5 个不搬、18 个本地独有
+`11f463a9` 的 81 个一致文件，并登记 26 个偏离、5 个不搬、18 个本地独有
 （`src/runtime/mod.rs`、`src/endpoints/account_write.rs`、`tests/account_write_contract.rs`、`tests/gzip_signature_input.rs`、`tests/series_batch_contract.rs`、`tests/paragraph_reviews_contract.rs`、`tests/book_series_comments_fallback.rs`、`tests/search_suggest_contract.rs`、`tests/sign_vectors.rs`、`src/endpoints/video/{cache_sweep,cenc_sample_entry}.rs`）；
 `scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
 在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
@@ -424,7 +425,7 @@ Phase 0 时 47 个源文件逐字节一致；Phase 2 之后 `server.rs` 与 `dev
 `server.rs` 的既有偏离，第 10 批重打了 `endpoints/video.rs` 的 `apply_cenc_index`。
 当时偏离文件仍是八个；随后 metrics 与技术债清理新增
 `upstream/mod.rs`、`upstream/playback_routes.rs`、`endpoints/base.rs` 三个 deviates，
-当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，短剧播放对齐（2026-12-19）新增 `sign/v5.rs` 与 2 个播放测试 deviates，签名向量测试（2026-12-19）新增 `sign/abogus.rs`、`sign/gorgon.rs` 2 个 deviates（仅抽确定性入口）与 1 个 local_only，当前 identical 82 / deviates 25 / local_only 18。
+当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，短剧播放对齐（2026-12-19）新增 `sign/v5.rs` 与 2 个播放测试 deviates，签名向量测试（2026-12-19）新增 `sign/abogus.rs`、`sign/gorgon.rs` 2 个 deviates（仅抽确定性入口）与 1 个 local_only，章节信封（2026-12-19）新增 `endpoints/content.rs`、`upstream/client.rs` 2 个 deviates，当前 identical 81 / deviates 26 / local_only 18。
 ---
 
 ## 4. Phase 0 验证记录
@@ -734,7 +735,7 @@ registers it"；还原后检查恢复通过。注意 `register_all` 漏调 `shuq
 | 格式 | `cargo fmt --all -- --check` | 通过 |
 | 全量测试 | `CARGO_INCREMENTAL=0 cargo test --workspace` | **339 passed / 0 failed**（本轮前 312） |
 | 接口文档契约 | `python scripts/check_api_doc.py` | OK：67 条路径 / 54 个路由段 / 53 个注册 api |
-| 逐字节一致性 | §3.4 的 blob 脚本 | 82 个一致；差异只落在 §3.3（8 个）与 §3.4-B（V5 未搬） |
+| 逐字节一致性 | §3.4 的 blob 脚本 | 81 个一致；差异只落在 §3.3（8 个）与 §3.4-B（V5 未搬） |
 
 本轮只有一处测试需要改动：`config.rs` 的 `the_shipped_config_json_still_parses` 改写路径后
 在 CI 上读不到文件，随后被删除并改成 `fqapi-server` 的 `the_seeded_config_parses`

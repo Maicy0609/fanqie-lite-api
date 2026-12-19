@@ -9,18 +9,19 @@ use crate::endpoints::full::get_chapters;
 use crate::endpoints::{Ctx, Params, Server};
 use crate::error::{ApiError, ApiResult};
 
-const CONTENT_FULL_URL: &str = "https://reading.snssdk.com/reading/reader/full/v/";
+const CONTENT_FULL_URL: &str = "https://api5-normal-sinfonlinec.fqnovel.com/reading/reader/full/v/";
 const CONTENT_BATCH_URL: &str =
-    "https://api5-normal-sinfonlineb.fqnovel.com/reading/reader/batch_full/v";
+    "https://api5-normal-sinfonlinec.fqnovel.com/reading/reader/batch_full/v";
+// aid=8662 / 7.4.5.32 profile bag (2026-12-19 live-verified with the
+// chapter envelope; the old aid=1967 legacy bag answers empty/110).
+const CHAPTER_BAG: &str = "iid={install_id}&device_id={device_id}&ac=wifi&channel=vivo_8662_64&aid=8662&app_name=novelread&version_code=74532&version_name=7.4.5.32&device_platform=android&os=android&ssmix=a&device_type=P30&device_brand=Huawei&language=zh&os_api=30&os_version=12&manifest_version_code=74532&resolution=1280*720&dpi=240&update_version_code=74532&host_abi=armeabi-v7a&cdid={cdid}&openudid={openudid}";
 
-fn build_content_url(item_id: &str, api_type: &str) -> String {
+fn build_content_url(item_id: &str, api_type: &str, book_id: &str) -> String {
     if api_type == "full" {
-        format!(
-            "{CONTENT_FULL_URL}?aid=1967&app_name=novelapp&channel=0&device_platform=android&device_id={{device_id}}&device_type=Honor10&item_id={item_id}&os_version=0&version_code=66.9"
-        )
+        format!("{CONTENT_FULL_URL}?{CHAPTER_BAG}&item_id={item_id}")
     } else {
         format!(
-            "{CONTENT_BATCH_URL}?aid=1967&app_name=novelapp&channel=0&device_platform=android&device_id={{device_id}}&device_type=Honor10&os_version=0&version_code=66.9&book_id=0&item_ids={item_id}&novel_text_type=1&req_type=1"
+            "{CONTENT_BATCH_URL}?{CHAPTER_BAG}&item_ids={item_id}&key_register_ts=0&book_id={book_id}&req_type=1"
         )
     }
 }
@@ -35,7 +36,8 @@ async fn handle_single(
     let (raw, dev) = up
         .raw_with_device(&UpstreamRequestSpec {
             mode: UpstreamMode::DeviceSigned,
-            raw_url: Some(build_content_url(item_id, api_type)),
+            raw_url: Some(build_content_url(item_id, api_type, book_id_hint)),
+            chapter_envelope: true,
             headers: dragon_read_headers(),
             ..Default::default()
         })
@@ -171,7 +173,8 @@ async fn handle_batch(ctx: &Ctx, item_ids: &str, book_id: &str) -> ApiResult<Val
     let (raw, dev) = up
         .raw_with_device(&UpstreamRequestSpec {
             mode: UpstreamMode::DeviceSigned,
-            raw_url: Some(build_content_url(item_ids, "batch")),
+            raw_url: Some(build_content_url(item_ids, "batch", book_id)),
+            chapter_envelope: true,
             headers: dragon_read_headers(),
             ..Default::default()
         })
@@ -197,6 +200,25 @@ async fn handle_batch(ctx: &Ctx, item_ids: &str, book_id: &str) -> ApiResult<Val
     ) {
         return Ok(root);
     }
+    // 745 信封下多章 batch 上游仍可能回 content="Invalid"（code=0）：
+    // 带 book_id 时回退 full/mget 兜底，无 book_id 如实透传。
+    let has_invalid = root
+        .get("data")
+        .and_then(|d| d.as_object())
+        .map(|d| {
+            d.values().any(|item| {
+                matches!(
+                    item.get("content").and_then(|c| c.as_str()),
+                    Some("") | Some("Invalid") | None
+                )
+            })
+        })
+        .unwrap_or(false);
+    if has_invalid && !book_id.is_empty() {
+        if let Ok(v) = fallback_batch(ctx, item_ids, book_id).await {
+            return Ok(v);
+        }
+    }
     // Take the map out of `root` instead of cloning it: every chapter body was
     // copied once only to replace the original immediately afterwards.
     let data = root
@@ -214,7 +236,8 @@ async fn handle_batch(ctx: &Ctx, item_ids: &str, book_id: &str) -> ApiResult<Val
                     .and_then(|c| c.as_str())
                     .unwrap_or("")
                     .to_string();
-                if !enc.is_empty() {
+                let crypt = m.get("crypt_status").and_then(Value::as_i64).unwrap_or(0);
+                if !enc.is_empty() && crypt != 2 && enc != "Invalid" {
                     let plain =
                         crate::crypto::decrypt_upstream(&enc, &dev.secret_key).map_err(|err| {
                             ApiError::Internal(format!("decrypt content for chapter {id}: {err}"))
