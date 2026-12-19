@@ -9,43 +9,30 @@
 
 ## [Unreleased]
 
-### Fixed
-
-- **正文回退**（2026-12-19 上游默认正文面空 body / batch code=110）：单章自动回退 chapters/full（带 book_id）或图文 DH；batch 带 book_id 用 full/mget 替代并映射回 batch 形状。`endpoints/content.rs` 与快照测试成为登记偏离（identical 81 / deviates 26，整合 745 信封后）。
+## [0.5.0] - 2026-12-19
 
 ### Added
 
-- **CI 剩余项落地**：确定性种子 fuzz 式测试覆盖未受信解析器（gunzip 上限、decrypt_upstream、query/id 解析、JSON helper，`tests/parser_fuzz.rs`，无新依赖）；响应形状 fixture 回放（search_tabs、rank 两层 book_data、comment cursor、ugc 段评回退、大写错误信封，`tests/response_fixtures.rs` + `tests/fixtures/`）；账号域服务端全链集成（HTTP 鉴权→dispatch→账号 handler→mock 上游，shelf/add 与 recommend）；server crate 启用 clippy pedantic 子集（12 条低噪 lint，lib+bins）。基线 identical 81 / deviates 26 / local_only 18（与正文回退及 745 信封整合后）。
-
-- **Cookie 个性化推荐扩到 channels / series-feed**：新增 `POST /api/v1/account/fanqie/recommend/channels` 与 `.../recommend/series-feed`（`cell_id` 必填），参数分别镜像 channel_tabs / series_feed handler、仅多 Cookie 头；2026-12-19 实测跨条件 Jaccard 0.026 / 0.067。文档路径 76→78。
-- **分组移动 shelf/update 真实验证**（2026-12-19，移组后恢复基线）：`group_name` 必填且可新建分组；只带 `group_id` 返回 code=0 但落入未分组，实现层改为本地 400 拒绝。新建的空测试分组实体留在账号上。
+- **Cookie 个性化推荐扩到 channels / series-feed**：新增 `POST /api/v1/account/fanqie/recommend/channels` 与 `.../recommend/series-feed`（`cell_id` 必填），仅多 Cookie 头，实测跨条件 Jaccard 0.026 / 0.067。文档路径 76→78。
+- **CI cargo audit 门禁**（每周定时复查）与 **a_bogus / legacy x-gorgon 签名向量测试**。
+- **CI 剩余项**：确定性 fuzz 式解析测试、响应形状 fixture 回放、账号域全链集成、clippy pedantic 子集。
+- **README 功能总览与仓库 `AGENTS.md`**：靠前说明当前支持功能，供使用者与代理快速参考。
 
 ### Changed
 
-- **仓库改名**：`fanqie-lite-api` → `fanqie-api-collection`（2026-12-19，旧地址自动跳转）；README/徽章/clone、Cargo `repository`、capabilities `service` 字段同步新名，二进制与 crate 名 `fqapi-*` 不变。历史发布与历史文档中的旧名保留。
-
-- **账号写去实验性标签**：书架增删/分组与进度同步已真实账号验证，开关改名 `--account-write` / `FQ_ACCOUNT_WRITE=1`（旧名 `--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 保留别名），仍默认关闭；响应包装移除 `experimental: true`。评论发表四元组仍未实测，文档如实标注。
-
-
-- **API.md 文档契约批量补齐**（只改文档）：书评/剧评分页改记 cursor（offset 不生效）、点赞改记 liked/target_type/book_id（series_id 不生效）、videos/detail 占位符更正为 series_id、首页榜单目录链、detail/video_data 透传字段、tone_id 缺省差异、share 参数、timepoints req_type 与错误码、书旗 data.path 语义、series-feed 分页。
+- **仓库改名** `fanqie-lite-api` → `fanqie-api-collection`（旧地址自动跳转），引用同步新名。
+- **账号写去实验性标签**：开关 `--account-write`（旧名保留别名），仍默认关闭；分组移动真实验证，`group_name` 必填。
+- **API.md 文档契约批量补齐**：评论 cursor、点赞 liked、videos/detail 占位符 series_id、榜单目录链等十条对代码核实。
 
 ### Fixed
 
-- **章节正文/batch 恢复**：2026-12-10 起 reader/full 与 batch_full 要求 aid=8662 画像 + 原生 x-helios/x-medusa 信封（7.4.5.32 与 medusa field21=312 配对、channel vivo_8662_64），旧 aid=1967 袋回空 body/code=110。单章与 batch 改走 sinfonlinec 8662 袋 + 全信封，2026-12-19 沙箱实测 code=0 正文（crypt_status=2 明文）；多章 batch 上游仍回 content="Invalid" 时，带 book_id 自动回退 full/mget 兜底（无 book_id 如实透传）；单章空 body/code 非零同样保留 full/novel 回退。画像事实引 superhuluwa/hongguoTV（GPL-3.0）与 POf-L 公开 Issue，代码自写复用 anonymous_medusa。
+- **段评/书评/剧评 ugc 回退**：comment/list 整面 Code=110001 时自动回退 ugc 接口，实测 code=0。
+- **章节正文/batch 恢复**：aid=8662 画像 + x-helios/x-medusa 全信封主路径，空 body/110 回退 full/novel，batch full/mget 兜底。
+- **playback_recovery flaky**：确定性时钟修复。
 
-- **段评正文回退**：上游 comment/list 整面返回 Code=110001（2026-12-19 实测，书评/剧评同病）时，段评正文路由自动回退 `GET /reading/ugc/idea/comment_list/v/`（book_id/item_id/para_index/item_version/count/offset/sort，沙箱实测 code=0 返回 `data.comments[]`）；回退响应透传，形状与 comment/list 不同，API.md 已注明。书评/剧评随后同日实测回退 `GET /reading/ugc/novel_comment/book/v/`（series_id 作 book_id 同样 code=0，`data.comment[]` 透传、offset 分页），已一并落地。
+### Security
 
-### Added
-
-- **CI 新增 cargo audit 门禁**：`Cargo.lock` 对照 RustSec advisory 库，已知漏洞即红，
-  unmaintained/yanked 警告只报告不阻塞；工具版本钉死，每周定时复查。首跑抓到
-  11 个已知漏洞（rustls / rustls-webpki / serde_json / url / webpki-roots 等），
-  已在同 semver 内补丁升级锁定版本清零，未升大版本。
-- **a_bogus / legacy x-gorgon 签名向量测试**：a_bogus 确认仍在用（`books/{id}` 目录详情）；两签名各抽确定性入口，新增 `tests/sign_vectors.rs`（SM3/RC4 标准向量 + 组合输出快照，来源与自证强度见文件头）。`sign/abogus.rs`、`sign/gorgon.rs` 成为登记偏离（identical 84 / deviates 23 / local_only 10）。
-
-### Fixed
-
-- **`tests/playback_recovery.rs` 两个负载敏感 flaky 用例**（`a_second_all_empty_request_cannot_rotate_again_inside_the_cooldown`、`all_cooling_doors_are_probed_until_the_last_one_recovers`）：播放门时钟新增测试专用确定性模式（每读一次前进 1ms，生产永不启用），冷却窗口不再随宿主机真实耗时过期，失败先后顺序保留。该测试文件已是登记偏离，计数不变（identical 84 / deviates 23 / local_only 10）。
+- **cargo audit 首跑 11 个已知漏洞同 semver 补丁升级清零**，未升大版本。
 
 ## [0.4.0] - 2026-12-19
 
