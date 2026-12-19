@@ -1,19 +1,61 @@
 # fanqie-lite-api
 
-把 fqapp（现 [novel-sound](https://github.com/ch6vip/novel-sound)）的后端（Rust 核心）
-移植为**独立 HTTP 服务**，让前端可以多平台复用、前后端分离、并接入第三方工具。
+[![CI](https://github.com/Maicy0609/fanqie-lite-api/actions/workflows/ci.yml/badge.svg)](https://github.com/Maicy0609/fanqie-lite-api/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Maicy0609/fanqie-lite-api)](https://github.com/Maicy0609/fanqie-lite-api/releases)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
-当前发布版本：**v0.4.0**，变更见 `CHANGELOG.md`。核心与上游冻结基线 `11f463a9` 的关系以文件为单位登记：86 个文件逐字节
-一致，其余偏离、未搬运与本地独有文件见 `docs/UPSTREAM.md` §3。
+**把番茄小说/短剧/漫画/听书的后端能力变成一个自己能跑的 HTTP 服务**：搜索、书籍目录与正文、短剧取流、漫画图片、评论、账号书架等 76 条文档路径，统一走 `http://127.0.0.1:18921/api/v1/...` + Bearer token，任何前端或脚本都能接。
+
+它移植自 fqapp（现 [novel-sound](https://github.com/ch6vip/novel-sound)）的 Rust 核心，改成独立服务后前端可以多平台复用、前后端分离、并接入第三方工具。当前发布版本 **v0.4.0**，变更见 [`CHANGELOG.md`](CHANGELOG.md)。
+
+## 能不能用：先看这三条
+
+- **状态**：个人/小团队自托管项目，独立维护中。核心与上游冻结基线 `11f463a9` 的关系以文件为单位登记：86 个文件逐字节一致，其余偏离、未搬运与本地独有文件见 [[`docs/UPSTREAM.md`](docs/UPSTREAM.md)](docs/UPSTREAM.md) §3。
+- **上游随时可能改协议或轮换签名密钥**，届时接口会失效，只能更新本项目；失效时要改的常量清单在 [`docs/UPSTREAM.md`](docs/UPSTREAM.md) §6。
+- **单实例设计，适合个人或小团队**：多实例会各自注册设备、放大上游风控风险（详见文末「部署前必须知道」）。
+
+## 特性
+
+- 小说：搜索（含联想词）、详情、目录、正文解密、段评正文、书评/章评
+- 短剧：剧集详情、批量详情、取流（CDN 地址 + `key_hex`，或服务端下载解密缓存）
+- 漫画/听书/书旗：漫画图片解密缓存、音频、书旗（Shuqi）独立源
+- 账号域（默认开启只读采集，可关闭）：书架、历史、进度；实验性账号写与 Cookie 个性化推荐默认关闭
+- 运维面：`/healthz` `/readyz` 探针、Prometheus `/metrics`、`/admin` 管理页面、Docker 部署
+- 鉴权：Bearer token 必填，媒体路径额外接受 `?token=`；没有 token 拒绝启动
+
+## 仓库结构（workspace）
+
+| 成员 | 用途 |
+|---|---|
+| [`crates/fqapi-core`](crates/fqapi-core) | 移植的核心库：签名、设备池、上游请求、解密、端点分发（`publish = false`，不发布 crates.io） |
+| [`crates/fqapi-server`](crates/fqapi-server) | HTTP 外壳，产出二进制 `fqapi-server`：鉴权、管理页、健康/指标、配置 |
+
+另有 `clients/python/` 参考客户端、`deploy/` Docker 示例、`docs/` 接口与运维手册。
+
+## 环境要求
+
+- Rust 工具链由 `rust-toolchain.toml` 钉死为 **1.100.1**（含 rustfmt/clippy），rustup 会自动切换；项目未声明 MSRV，不要用更旧工具链硬编
+- 或直接用 Docker（见下方「部署（Docker）」），不需要本地 Rust
+- 运行时需要能访问上游的网络；首次启动会在后台注册设备池（最少 5 个条目）
 
 ## 快速开始
 
+从源码构建并运行（产物 `target/release/fqapi-server`）：
+
 ```bash
-cargo run -p fqapi-server -- --token change-me --data-dir ./data
+git clone https://github.com/Maicy0609/fanqie-lite-api.git
+cd fanqie-lite-api
+cargo build --release --workspace --locked
+./target/release/fqapi-server --token change-me --data-dir ./data
 ```
+
+开发时也可以 `cargo run -p fqapi-server -- --token change-me --data-dir ./data`。
+
+另开终端验证（`healthz` 不需要 token，设备池还没注册完时 `devices` 为 0 也正常）：
 
 ```bash
 curl http://127.0.0.1:18921/healthz
+# {"devices":0,"status":"ok"}
 curl -H "Authorization: Bearer change-me" \
      "http://127.0.0.1:18921/api/v1/search?query=%E5%89%91%E6%9D%A5"
 ```
@@ -86,7 +128,7 @@ data/
 | `--pretty-json` | 关 | 缩进 dispatch 返回的缓冲 JSON（调试用；会改变响应字节） |
 | `--gzip-json` | 关 | 按 `Accept-Encoding` 对大于 256 字节的 JSON 响应 gzip 压缩 |
 | `--no-account-routes` | 关（即 account 路由默认开启） | 关闭 `/api/v1/account/*`，关闭后返回 403 |
-| `--experimental-account-write` | 关 | **实验性**：开启账号写（书架增删/分组、进度、评论）与 Cookie 个性化推荐 6 条路由，会改账号状态、真实写未验证；`FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 等效，`--no-account-routes` 一并关闭 |
+| `--experimental-account-write` | 关 | **实验性**：开启账号写（书架增删/分组、进度、评论）与 Cookie 个性化推荐 6 条路由，会改账号状态；书架增删与进度同步已真实验证，分组移动与评论发表未验证；`FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 等效，`--no-account-routes` 一并关闭 |
 
 对应环境变量为 `FQ_DATA_DIR`、`FQ_LISTEN`、`FQ_API_TOKENS`、`FQ_ANONYMOUS_READ`、
 `FQ_MAX_CONCURRENCY`、`FQ_TIMEOUT_SECS`、`FQ_CORS_ORIGINS`、`FQ_UPSTREAM_ORIGIN`、
@@ -265,7 +307,7 @@ docs/
 ## 客户端
 
 `clients/python/` 是一个纯标准库的参考实现和端到端测试驱动器；它只覆盖常用子集，
-不是 76 条路径的完整客户端，接口契约以 `docs/API.md` 为准：
+不是 76 条路径的完整客户端，接口契约以 [`docs/API.md`](docs/API.md) 为准：
 
 ```bash
 export FQ_API_TOKEN=your-token
@@ -289,7 +331,7 @@ api.media_url("/src/img_abc.jpg")   # 自动带上 ?token=
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked             # 当前基线 464 passed（2 ignored）
+cargo test --workspace --locked             # 当前基线 467 passed（2 ignored）
 python scripts/check_api_doc.py
 python scripts/check_upstream_blobs.py
 cd clients/python && python -m unittest
@@ -304,7 +346,7 @@ python clients/python/e2e.py --binary target/debug/fqapi-server
 
 CI（`.github/workflows/ci.yml`）跑五道门槛：fmt+clippy、cargo test、API 文档契约+
 上游基线+客户端单测、端到端、容器构建+冒烟。只改 Markdown/docs 不会自动触发，
-需要时从 Actions 页面手动 `Run workflow`；本地提交仍应按 `docs/DEVELOPMENT.md` 跑门禁。
+需要时从 Actions 页面手动 `Run workflow`；本地提交仍应按 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) 跑门禁。
 
 ## 部署前必须知道
 
@@ -317,7 +359,7 @@ CI（`.github/workflows/ci.yml`）跑五道门槛：fmt+clippy、cargo test、AP
 - **单实例设计。** 多实例会各自注册设备，上游看到 N 倍注册量，更容易触发风控。
 - 池里 5–20 个身份共享同一个出口 IP，比单设备更容易被风控识别。适合个人或小团队。
 - **上游随时可能改协议或轮换签名密钥**，届时只能更新本项目。失效时要改的常量清单在
-  `docs/UPSTREAM.md` §6。
+  [`docs/UPSTREAM.md`](docs/UPSTREAM.md) §6。
 - 一条路由在上游就没有实现，调用会返回 `404 unsupported api type`：
   `/api/v1/articles/{id}`。联想词 `search/suggest` 已于 2026-12-13 独立实现。
 - 分发二进制或镜像受 GPL-3.0 约束：必须同时提供对应源码。
@@ -326,13 +368,13 @@ CI（`.github/workflows/ci.yml`）跑五道门槛：fmt+clippy、cargo test、AP
 
 当前权威文档：
 
-- **接口怎么调** → `docs/API.md`
-- **怎么部署与排障** → `docs/OPERATIONS.md`
-- **怎么开发与合并** → `docs/DEVELOPMENT.md`
-- 改了上游哪些地方、怎么验证的 → `docs/UPSTREAM.md`
-- 协议异常先查什么 → `docs/UPSTREAM-PROFILE.md`
-- 插件协议与移植阶段 → `docs/PLUGIN-PROTOCOL.md`
-- 网站侧账号写接口（未实现、待决策）→ `docs/ACCOUNT-WRITE-API.md`
+- **接口怎么调** → [`docs/API.md`](docs/API.md)
+- **怎么部署与排障** → [`docs/OPERATIONS.md`](docs/OPERATIONS.md)
+- **怎么开发与合并** → [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)
+- 改了上游哪些地方、怎么验证的 → [`docs/UPSTREAM.md`](docs/UPSTREAM.md)
+- 协议异常先查什么 → [`docs/UPSTREAM-PROFILE.md`](docs/UPSTREAM-PROFILE.md)
+- 插件协议与移植阶段 → [`docs/PLUGIN-PROTOCOL.md`](docs/PLUGIN-PROTOCOL.md)
+- 实验性账号写与个性化推荐 → [`docs/ACCOUNT-WRITE-API.md`](docs/ACCOUNT-WRITE-API.md)
 
 历史或未实施方案：`docs/backend-analysis.md`、`docs/PORTING-ANALYSIS.md`、
 `docs/CLIENT-MIGRATION.md`。它们保留决策背景，不代表当前实现。
