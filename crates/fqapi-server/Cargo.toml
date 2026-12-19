@@ -3,7 +3,8 @@ name = "fqapi-server"
 version = "0.4.0"
 edition = "2021"
 publish = false
-description = "HTTP front end for fqapi_core"
+description = "HTTP front end for fqapi_core (fanqie-api-collection)"
+repository = "https://github.com/Maicy0609/fanqie-api-collection"
 license = "GPL-3.0-only"
 
 [lib]

@@ -1,4 +1,4 @@
-// fqapi_core - the Rust core for fanqie-lite-api.
+// fqapi_core - the Rust core for fanqie-api-collection.
 //
 // Ported from `fqapp/rust` (now ch6vip/novel-sound, GPL-3.0); the frozen
 // upstream baseline is 11f463a9. Most files are byte-identical, with the

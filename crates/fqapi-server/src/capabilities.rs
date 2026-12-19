@@ -223,7 +223,7 @@ pub async fn handler(State(state): State<AppState>) -> Response {
         })
         .collect();
     let body = serde_json::json!({
-        "service": "fanqie-lite-api",
+        "service": "fanqie-api-collection",
         "version": env!("CARGO_PKG_VERSION"),
         "protocolVersion": PROTOCOL_VERSION,
         "manifestVersion": MANIFEST_VERSION,
