@@ -266,7 +266,7 @@ async fn cookie_login(State(state): State<AppState>, request: Request) -> Respon
     let store = state.cookie_store.clone();
     let job = state.cookie_login.clone();
     tokio::task::spawn_blocking(move || {
-        let result = crate::cdp_login::run_login_into(&opts, Some(&store));
+        let result = crate::cdp_login::run_login_job(&opts, Some(&store), Some(&job));
         job.finish(&result);
     });
     (

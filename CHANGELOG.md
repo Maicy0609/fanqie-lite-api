@@ -11,6 +11,8 @@
 
 ### Fixed
 
+- **扫码登录 Windows 不弹窗修复**：浏览器发现 Chrome 优先于 Edge（LOCALAPPDATA/USERPROFILE 兜底）、子进程退出快速失败、调试端口 30 秒上限、stderr 落日志并带入状态消息、profile 绝对路径、running 状态显示浏览器路径与 pid。
+
 - **管理页手机端修复与文案精简**：响应式布局（安全区、表格横滚、标题与状态不再挤压、触摸目标加大），说明改为折叠/分步卡片、只留短句；无头浏览器手机/平板/PC 三档截图冒烟。
 
 - **文档漂移清零**：README/API/ACCOUNT-WRITE-API 同步段评发表已验证、FQ_ACCOUNT_WRITE 环境变量与 Docker 镜像新名。
