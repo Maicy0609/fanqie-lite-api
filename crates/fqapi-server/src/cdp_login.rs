@@ -5,7 +5,8 @@
 //!
 //! Launches the operator's own Chrome/Edge with an isolated
 //! `--user-data-dir` (`<data-dir>/browser-profile`) and
-//! `--remote-debugging-port=0`, opens fanqienovel.com so the operator can
+//! `--remote-debugging-port=0`, opens the writer login page
+//! (https://fanqienovel.com/main/writer/login) so the operator can
 //! log in normally (including the QR scan inside the web login page),
 //! then polls the DevTools Protocol for the login cookies and stores
 //! them through [`CookieStore`] (pool-key encrypted `cookie.enc`).
@@ -38,9 +39,26 @@ use std::time::{Duration, Instant};
 
 use crate::cookie_store::CookieStore;
 
-pub const LOGIN_URL: &str = "https://fanqienovel.com/";
+pub const LOGIN_URL: &str = "https://fanqienovel.com/main/writer/login";
 const PROFILE_DIR: &str = "browser-profile";
+const PID_FILE: &str = "fqapi-browser.pid";
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// How long to wait for the DevTools port after launch. This is the
+/// *startup* budget only, separate from the login budget
+/// (`LoginOptions::timeout`), which starts once the port is ready:
+/// a slow first-run profile creation must not eat the time the
+/// operator needs to type/scan, and neither budget may kill a headed
+/// window the operator is still using (see `run_login_job`).
+const STARTUP_TIMEOUT_HEADED: Duration = Duration::from_secs(180);
+const STARTUP_TIMEOUT_RENEW: Duration = Duration::from_secs(60);
+
+fn startup_timeout(renew: bool) -> Duration {
+    if renew {
+        STARTUP_TIMEOUT_RENEW
+    } else {
+        STARTUP_TIMEOUT_HEADED
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginOptions {
@@ -234,12 +252,31 @@ pub fn run_login_job(
     }
     let profile = opts.data_dir.join(PROFILE_DIR);
     std::fs::create_dir_all(&profile).map_err(|e| format!("create {}: {e}", profile.display()))?;
-    // A stale port file from a previous run would point at a dead browser.
-    let _ = std::fs::remove_file(profile.join("DevToolsActivePort"));
-
     let profile = profile.canonicalize().unwrap_or_else(|_| profile.clone());
+
+    // A previous capture may have left its headed window open on
+    // purpose (startup/login timeout must not kill a window the
+    // operator is typing in). If that browser is still reachable over
+    // CDP, reuse it instead of launching a second instance into the
+    // same profile — the second instance only forwards to the first,
+    // fights it for the profile LevelDB locks, and never recreates
+    // DevToolsActivePort. Do not delete the port file before probing:
+    // it is the only handle on the still-running browser.
+    if let Some(ws_url) = existing_ws_url(&profile) {
+        if let Some(job) = job {
+            job.progress("检测到上次登录窗口仍在，继续等待登录（窗口不会被关闭）。".to_string());
+        }
+        // Never close a window we did not launch in this run.
+        return capture_from_ws(&ws_url, opts, store, false);
+    }
+    // No reachable browser: clear a stale/orphaned one holding the
+    // profile lock before launching, or the new instance hits the
+    // same LevelDB LOCK errors and its debug port never appears.
+    cleanup_stale_profile(&profile)?;
+
     let log_path = profile.join("browser-launch.log");
     let mut child = launch(&browser, &profile, opts.renew, &log_path)?;
+    let _ = std::fs::write(profile.join(PID_FILE), child.id().to_string());
     if let Some(job) = job {
         job.progress(format!(
             "已启动 {}（pid {}），请在打开的窗口完成登录。",
@@ -247,11 +284,32 @@ pub fn run_login_job(
             child.id()
         ));
     }
-    let result = capture(&profile, opts, store, &mut child, &browser, &log_path);
-    // Browser.close is best-effort inside capture; always reap the child
-    // so no orphaned browser keeps the profile locked.
-    let _ = child.kill();
-    let _ = child.wait();
+    let result = capture(&profile, opts, store, &mut child, &browser, &log_path, job);
+    match &result {
+        Ok(_) => {
+            // Browser.close already sent inside capture; reap so no
+            // orphan keeps the profile locked.
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(profile.join(PID_FILE));
+            let _ = std::fs::remove_file(profile.join("DevToolsActivePort"));
+        }
+        Err(_) if opts.renew => {
+            // Headless: nobody is typing in it, always reap.
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(profile.join(PID_FILE));
+        }
+        Err(_) => {
+            // Headed failure (startup or login timeout, CDP drop):
+            // leave the window open. The operator may still be
+            // typing/scanning in it; killing it here was the bug.
+            // Dropping `child` detaches without killing, and the pid
+            // file + DevToolsActivePort stay so the next trigger
+            // reuses this window (or cleans it up if it has exited).
+            drop(child);
+        }
+    }
     result
 }
 
@@ -277,6 +335,21 @@ fn gui_available_from(display: bool, wayland: bool) -> bool {
     }
 }
 
+/// Path as passed to Chrome. `canonicalize` on Windows yields a
+/// verbatim `\\?\E:\\...` path; Chrome mishandles it as a profile
+/// directory (LevelDB LOCK errors under the `\\?\` prefix), so strip
+/// the verbatim prefix for the browser argument.
+fn profile_arg(profile: &Path) -> String {
+    let raw = profile.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        raw.into_owned()
+    }
+}
+
 fn launch(
     browser: &Path,
     profile: &Path,
@@ -284,7 +357,7 @@ fn launch(
     log_path: &Path,
 ) -> Result<Child, String> {
     let mut cmd = Command::new(browser);
-    cmd.arg(format!("--user-data-dir={}", profile.display()))
+    cmd.arg(format!("--user-data-dir={}", profile_arg(profile)))
         .arg("--remote-debugging-port=0")
         .arg("--remote-debugging-address=127.0.0.1")
         .arg("--no-first-run")
@@ -315,15 +388,39 @@ fn capture(
     child: &mut Child,
     browser: &Path,
     log_path: &Path,
+    job: Option<&LoginJob>,
+) -> Result<String, String> {
+    // Startup budget only; the login budget starts in capture_from_ws
+    // once the port is ready, so slow browser startup does not eat
+    // the operator's typing/scanning time.
+    let startup_deadline = Instant::now() + startup_timeout(opts.renew);
+    let ws_url = wait_for_ws_url(profile, startup_deadline, child, browser, log_path, job)?;
+    capture_from_ws(&ws_url, opts, store, true)
+}
+
+/// Polls CDP for the login cookie. `close_on_success` is false when
+/// reusing a window left open by a previous run: we did not launch
+/// it in this run, so we never close it. On timeout nothing is
+/// closed either; the caller decides the child process's fate.
+fn capture_from_ws(
+    ws_url: &str,
+    opts: &LoginOptions,
+    store: Option<&CookieStore>,
+    close_on_success: bool,
 ) -> Result<String, String> {
     let deadline = Instant::now() + opts.timeout;
-    let ws_url = wait_for_ws_url(profile, deadline, child, browser, log_path)?;
-    let mut cdp = Cdp::connect(&ws_url)?;
+    let mut cdp = Cdp::connect(ws_url)?;
     if !opts.renew {
         eprintln!("已打开番茄登录页，请在浏览器窗口完成登录（可扫码）；检测到登录态后自动保存…");
     }
     loop {
-        if let Some(cookie) = poll_cookies(&mut cdp)? {
+        let polled = poll_cookies(&mut cdp).map_err(|e| {
+            format!(
+                "与登录窗口的连接断开（窗口可能已关闭）：{e}。请重新点「扫码登录」，\
+                 或改用管理页 /admin 手动粘贴 Cookie。"
+            )
+        })?;
+        if let Some(cookie) = polled {
             let owned;
             let store = if let Some(store) = store {
                 store
@@ -332,7 +429,9 @@ fn capture(
                 &owned
             };
             let status = store.save(&cookie)?;
-            let _ = cdp.call("Browser.close", &serde_json::json!({}));
+            if close_on_success {
+                let _ = cdp.call("Browser.close", &serde_json::json!({}));
+            }
             return Ok(format!(
                 "登录 Cookie 已保存到 {}（含 session{}）。",
                 opts.data_dir.join("cookie.enc").display(),
@@ -345,11 +444,10 @@ fn capture(
         }
         if Instant::now() >= deadline {
             return Err(if opts.renew {
-                "静默续期失败：浏览器 profile 登录态已失效，请重新运行 fqapi-server login。"
-                    .to_string()
+                "静默续期失败：浏览器 profile 登录态已失效，请重新扫码登录。".to_string()
             } else {
-                "超时未检测到登录态。确认已在打开的窗口登录 fanqienovel.com 后重试，\
-                 或改用管理页 /admin 手动粘贴 Cookie。"
+                "超时未检测到登录态，登录窗口未关闭：请在窗口完成登录后再次点\
+                 「扫码登录」（会复用该窗口继续检测），或改用管理页 /admin 手动粘贴 Cookie。"
                     .to_string()
             });
         }
@@ -422,35 +520,31 @@ fn cookie_header_from_cdp(cookies: &[serde_json::Value]) -> Option<String> {
 fn stderr_tail(log_path: &Path) -> String {
     std::fs::read_to_string(log_path).map_or_default(|t| {
         let tail: Vec<&str> = t.lines().rev().take(3).collect();
-        tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+        let joined = tail.into_iter().rev().collect::<Vec<_>>().join(" | ");
+        // Chrome stderr lines are huge; keep the status message readable.
+        let mut chars = joined.chars();
+        let head: String = chars.by_ref().take(500).collect();
+        if chars.next().is_some() {
+            format!("{head}…")
+        } else {
+            head
+        }
     })
 }
 
 fn wait_for_ws_url(
     profile: &Path,
-    deadline: Instant,
+    startup_deadline: Instant,
     child: &mut Child,
     browser: &Path,
     log_path: &Path,
+    job: Option<&LoginJob>,
 ) -> Result<String, String> {
-    // Debug port should appear within seconds; cap separately so a
-    // browser that never starts does not fake "running" for 5 minutes.
-    let port_deadline = Instant::now() + Duration::from_secs(30);
-    let deadline = deadline.min(port_deadline);
-    let port_file = profile.join("DevToolsActivePort");
+    let started = Instant::now();
+    let mut last_progress = started;
     loop {
-        if let Ok(text) = std::fs::read_to_string(&port_file) {
-            if let Some((port, _path)) = parse_active_port(&text) {
-                if let Ok(body) = http_get_local(port, "/json/version") {
-                    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&body) {
-                        if let Some(url) =
-                            value.get("webSocketDebuggerUrl").and_then(|v| v.as_str())
-                        {
-                            return Ok(url.to_string());
-                        }
-                    }
-                }
-            }
+        if let Some(url) = existing_ws_url(profile) {
+            return Ok(url);
         }
         if let Ok(Some(status)) = child.try_wait() {
             return Err(format!(
@@ -460,15 +554,173 @@ fn wait_for_ws_url(
                 stderr_tail(log_path)
             ));
         }
-        if Instant::now() >= deadline {
+        if Instant::now() >= startup_deadline {
             return Err(format!(
-                "浏览器 {} 调试端口 30 秒未就绪。stderr: {}。确认 Chrome/Edge \
-                 可正常启动，或改用管理页 /admin 手动粘贴 Cookie。",
+                "浏览器 {} 调试端口 {} 秒未就绪，登录窗口未关闭：若窗口已打开，\
+                 请在窗口完成登录后再次点「扫码登录」（会复用该窗口）；若窗口未打开，\
+                 请先关闭旧的登录窗口再重试。stderr: {}。",
                 browser.display(),
+                started.elapsed().as_secs(),
                 stderr_tail(log_path)
             ));
         }
+        if let Some(job) = job {
+            if last_progress.elapsed() >= Duration::from_secs(15) {
+                last_progress = Instant::now();
+                job.progress(format!(
+                    "浏览器已启动（pid {}），等待调试端口就绪…窗口打开后请继续登录，不要关闭。",
+                    child.id()
+                ));
+            }
+        }
         std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// WS URL of a browser already running on this profile, if its
+/// DevTools port still answers. Validates the URL shape so a stale
+/// port file pointing at an unrelated local service is not trusted.
+fn existing_ws_url(profile: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(profile.join("DevToolsActivePort")).ok()?;
+    let (port, _path) = parse_active_port(&text)?;
+    let body = http_get_local(port, "/json/version").ok()?;
+    let value: serde_json::Value = serde_json::from_str(&body).ok()?;
+    let url = value.get("webSocketDebuggerUrl")?.as_str()?;
+    url.contains("/devtools/browser").then(|| url.to_string())
+}
+
+/// Clears an orphaned browser holding the profile lock when its
+/// DevTools port no longer answers (so it cannot be reused).
+/// Kills only a recorded pid whose process image is still a
+/// Chromium-family browser (guards against pid reuse), then removes
+/// stale singleton/port files. If a lock file cannot be removed, a
+/// live process still holds the profile: fail with guidance instead
+/// of launching into LevelDB LOCK errors.
+fn cleanup_stale_profile(profile: &Path) -> Result<(), String> {
+    let mut pids: Vec<u32> = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(profile.join(PID_FILE)) {
+        if let Some(pid) = parse_pid(&text) {
+            pids.push(pid);
+        }
+    }
+    if let Some(pid) = singleton_lock_pid(profile) {
+        if !pids.contains(&pid) {
+            pids.push(pid);
+        }
+    }
+    for pid in pids {
+        if pid != std::process::id() && process_is_browser(pid) {
+            kill_process_tree(pid);
+            for _ in 0..30 {
+                if !process_is_browser(pid) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+    let _ = std::fs::remove_file(profile.join(PID_FILE));
+    let _ = std::fs::remove_file(profile.join("DevToolsActivePort"));
+    let mut locked = Vec::new();
+    for name in [
+        "SingletonLock",
+        "SingletonCookie",
+        "SingletonSocket",
+        "lockfile",
+    ] {
+        let path = profile.join(name);
+        if (path.exists() || path.symlink_metadata().is_ok())
+            && std::fs::remove_file(&path).is_err()
+            && path.exists()
+        {
+            locked.push(name);
+        }
+    }
+    if locked.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "登录 profile 被旧浏览器进程占用（{} 无法清理）。请先关闭上次的登录\
+             窗口（或结束其 Chrome/Edge 进程）后重试，或改用管理页 /admin 手动粘贴 Cookie。",
+            locked.join("、")
+        ))
+    }
+}
+
+fn parse_pid(text: &str) -> Option<u32> {
+    text.trim().parse().ok()
+}
+
+/// On Linux/macOS `SingletonLock` is a symlink to `<hostname>-<pid>`.
+fn singleton_lock_pid(profile: &Path) -> Option<u32> {
+    let target = std::fs::read_link(profile.join("SingletonLock")).ok()?;
+    parse_singleton_lock_target(&target.to_string_lossy())
+}
+
+fn parse_singleton_lock_target(target: &str) -> Option<u32> {
+    target.rsplit('-').next()?.trim().parse().ok()
+}
+
+fn is_browser_process_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    ["chrome", "chromium", "msedge", "microsoft-edge", "edge"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+fn process_is_browser(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .output()
+            .is_ok_and(|out| is_browser_process_name(&String::from_utf8_lossy(&out.stdout)))
+    }
+    #[cfg(unix)]
+    {
+        Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "comm="])
+            .output()
+            .is_ok_and(|out| {
+                out.status.success()
+                    && is_browser_process_name(&String::from_utf8_lossy(&out.stdout))
+            })
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
+fn kill_process_tree(pid: u32) {
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(unix)]
+    {
+        let _ = Command::new("kill")
+            .arg(pid.to_string())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        std::thread::sleep(Duration::from_millis(500));
+        if process_is_browser(pid) {
+            let _ = Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = pid;
     }
 }
 
@@ -919,6 +1171,48 @@ mod tests {
         }
         #[cfg(not(target_os = "linux"))]
         assert!(gui_available_from(false, false));
+    }
+
+    #[test]
+    fn login_url_is_writer_login_page() {
+        assert_eq!(LOGIN_URL, "https://fanqienovel.com/main/writer/login");
+    }
+
+    #[test]
+    fn startup_budget_is_separate_and_longer_than_old_30s() {
+        // Regression: 30s port cap killed the window mid-typing.
+        assert!(startup_timeout(false) >= Duration::from_secs(120));
+        assert!(startup_timeout(true) >= Duration::from_secs(60));
+        assert!(startup_timeout(false) > startup_timeout(true));
+    }
+
+    #[test]
+    fn profile_arg_strips_windows_verbatim_prefix() {
+        assert_eq!(
+            profile_arg(Path::new(r"\\?\E:\0\data\browser-profile")),
+            r"E:\0\data\browser-profile"
+        );
+        assert_eq!(
+            profile_arg(Path::new(r"\\?\UNC\host\share\browser-profile")),
+            r"\\host\share\browser-profile"
+        );
+        assert_eq!(
+            profile_arg(Path::new("/tmp/data/browser-profile")),
+            "/tmp/data/browser-profile"
+        );
+    }
+
+    #[test]
+    fn stale_profile_pid_parsing_and_browser_name_guard() {
+        assert_eq!(parse_pid(" 20876\n"), Some(20876));
+        assert_eq!(parse_pid("nope"), None);
+        assert_eq!(parse_singleton_lock_target("myhost-20876"), Some(20876));
+        assert_eq!(parse_singleton_lock_target("myhost"), None);
+        assert!(is_browser_process_name("chrome.exe"));
+        assert!(is_browser_process_name("msedge.exe"));
+        assert!(is_browser_process_name("/usr/bin/chromium"));
+        assert!(!is_browser_process_name("fqapi-server"));
+        assert!(!is_browser_process_name("notepad.exe"));
     }
 
     #[test]
