@@ -16,6 +16,8 @@
 
 ### Changed
 
+- **仓库改名**：`fanqie-lite-api` → `fanqie-api-collection`（2026-12-19，旧地址自动跳转）；README/徽章/clone、Cargo `repository`、capabilities `service` 字段同步新名，二进制与 crate 名 `fqapi-*` 不变。历史发布与历史文档中的旧名保留。
+
 - **账号写去实验性标签**：书架增删/分组与进度同步已真实账号验证，开关改名 `--account-write` / `FQ_ACCOUNT_WRITE=1`（旧名 `--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 保留别名），仍默认关闭；响应包装移除 `experimental: true`。评论发表四元组仍未实测，文档如实标注。
 
 
@@ -209,7 +211,7 @@
 - [ ] 镜像能构建：`docker build -t fqapi-lite-api:local .`（基础镜像已钉 `rust:1.100.1-slim-bookworm`）
 - [ ] **随发布物提供源码**（GPL-3.0 §6）：镜像内的 `LICENSE` / `NOTICE` 不等于对应源码；
       分发镜像或二进制时必须在同一发布渠道附对应源码包或合规的源码获取方式：
-      `git archive --format=tar.gz --prefix=fanqie-lite-api-<版本>/ -o fanqie-lite-api-<版本>-src.tar.gz <tag>`，
+      `git archive --format=tar.gz --prefix=fanqie-api-collection-<版本>/ -o fanqie-api-collection-<版本>-src.tar.gz <tag>`，
       并记录其 SHA256。维护基线 tag：`maintenance-baseline-2026-12-05`（最后一份上游源码同步完成点）。
       归档由 `.gitattributes` 钉成 LF，解压后应与仓库逐字节一致。
 - [ ] `NOTICE` 的上游基线与 `docs/UPSTREAM.md` §1 一致

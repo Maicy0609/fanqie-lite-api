@@ -1,4 +1,4 @@
-"""Minimal stdlib-only client for fanqie-lite-api.
+"""Minimal stdlib-only client for fanqie-api-collection.
 
 Two jobs: it is the reference for "how a client talks to this server", and it is
 what the end-to-end test drives. Standard library only - a client that needs
