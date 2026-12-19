@@ -24,14 +24,17 @@ const DEVICE_TYPE: &str = "PGT-AN10";
 const OS_VERSION: &str = "12";
 const DEVICE_BRAND: &str = "HONOR";
 const OS_API: &str = "31";
-const RESOLUTION: &str = "1312*2848";
-const DPI: &str = "480";
+const RESOLUTION: &str = "1920*1080";
+const DPI: &str = "280";
 const ANONYMOUS_RESOLUTION: &str = "1920*1080";
 const ANONYMOUS_DPI: &str = "280";
 const ANONYMOUS_ROM_VERSION: &str = "V417IR+release-keys";
 const LICENSE: i64 = 646_637_794;
+/// License id for the real x-argus / x-ladon pair the +217 core added to
+/// every playback door (distinct from the helios license above).
+const ARGUS_LICENSE: i64 = 1_611_921_764;
 const USER_AGENT: &str =
-    "com.phoenix.read/73932 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)";
+    "com.phoenix.read/74332 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)";
 
 const MAGIC: [u8; 16] = [
     0x2d, 0x4b, 0x4f, 0xca, 0x49, 0x75, 0x0d, 0x43, 0x3f, 0xb5, 0xae, 0x2c, 0x22, 0x6d, 0xcc, 0x56,
@@ -74,14 +77,6 @@ struct ProcessState {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Entropy {
-    helios: u32,
-    medusa_nonce: u32,
-    packed: u32,
-    message: u32,
-}
-
-#[derive(Debug, Clone, Copy)]
 struct AnonymousEntropy {
     gorgon: u16,
     helios: u32,
@@ -113,16 +108,6 @@ fn process_state(now_ms: i64) -> &'static ProcessState {
             started_ms: now_ms,
         }
     })
-}
-
-fn entropy() -> Entropy {
-    let mut rng = rand::thread_rng();
-    Entropy {
-        helios: rng.gen(),
-        medusa_nonce: rng.gen(),
-        packed: rng.gen(),
-        message: rng.gen(),
-    }
 }
 
 fn anonymous_entropy() -> AnonymousEntropy {
@@ -543,121 +528,34 @@ fn helios(ts: u32, random: u32) -> String {
     super::ladon::ladon_encrypt(ts as i64, LICENSE, APP_ID, &le32(random))
 }
 
-fn medusa(
-    query_hash: &[u8; 32],
+/// The real x-argus for a playback door: aid 8662, the argus license, the
+/// uppercase body stub (of zero bytes for a GET) and the install id in bean
+/// field 16, matching the +217 core's full-envelope construction.
+fn playback_argus(
+    query: &str,
     body_md5: &[u8; 16],
     ts: u32,
-    identity: &V5Identity<'_>,
-    state: &ProcessState,
-    entropy: Entropy,
-) -> Result<String, String> {
-    let app_id = APP_ID.to_string();
-    let license = LICENSE.to_string();
-    let f13 = hash_f13_v5(query_hash, body_md5, ts);
-    let flags = [0u8; 8];
+    device_id: &str,
+    install_id: &str,
+) -> String {
+    super::argus::argus_get_sign(&super::argus::ArgusParams {
+        query_string: query.to_string(),
+        stub_hex: hex::encode_upper(body_md5),
+        timestamp: ts as i64,
+        aid: APP_ID,
+        license_id: ARGUS_LICENSE,
+        device_id: device_id.to_string(),
+        install_id: install_id.to_string(),
+        style: super::argus::ArgusBeanStyle::ArgusBean551,
+        rand_field: rand::thread_rng().gen::<i32>(),
+    })
+}
 
-    let device = proto(&[
-        (1, Field::Sint(1)),
-        (2, Field::Sint(2)),
-        string_field(3, &app_id),
-        string_field(4, identity.device_id),
-        string_field(5, &state.nonce),
-        string_field(6, "!noperm!"),
-        string_field(12, "Asia/Shanghai,8"),
-        string_field(13, "zh_CN"),
-        string_field(22, OS_VERSION),
-        (25, Field::Sint(state.started_ms)),
-        string_field(30, DEVICE_TYPE),
-        string_field(31, "HONOR"),
-        string_field(32, DEVICE_TYPE),
-        string_field(34, "HONOR"),
-    ]);
-
-    let environment = proto(&[
-        string_field(6, "v04.10.03.04-bugfix"),
-        string_field(8, CHANNEL),
-        bytes_field(12, &device),
-        string_field(14, VERSION_NAME),
-    ]);
-
-    let message = proto(&[
-        bytes_field(1, &MAGIC),
-        (2, Field::Sint(5)),
-        (3, Field::Sint(entropy.message as i64)),
-        string_field(4, &app_id),
-        string_field(5, identity.device_id),
-        string_field(6, &license),
-        string_field(7, VERSION_NAME),
-        string_field(8, "v04.10.03-ml-android"),
-        (9, Field::Sint(0x040a_0300)),
-        bytes_field(10, &flags),
-        (12, Field::Sint(ts as i64)),
-        bytes_field(13, &f13),
-        bytes_field(14, &query_hash[..6]),
-        (
-            15,
-            Field::Bytes(proto(&[
-                (1, Field::Sint(1)),
-                (2, Field::Sint(1)),
-                (3, Field::Sint(1)),
-                (5, Field::Sint(1)),
-            ])),
-        ),
-        (17, Field::Sint(ts as i64)),
-        string_field(20, "none"),
-        (21, Field::Sint(377)),
-        bytes_field(23, &environment),
-        string_field(
-            24,
-            r#"{"cmr":16777216,"cmr2":16777216,"un_h":11,"vpn":0,"kd":0,"dyn":"","do":1,"tk":true}"#,
-        ),
-    ]);
-
-    let mut seed_input = Vec::with_capacity(68);
-    seed_input.extend_from_slice(&SIGN_KEY);
-    seed_input.extend_from_slice(&le32(entropy.medusa_nonce));
-    seed_input.extend_from_slice(&SIGN_KEY);
-    let seed_hash = sm3_hash(&seed_input);
-
-    let high = (entropy.medusa_nonce >> 16) & 0xff;
-    let seed_word = (high.wrapping_shl(11) | (entropy.medusa_nonce >> 24)) ^ (high >> 5) ^ high;
-    let seed = le32(!seed_word);
-
-    let mut transformed = flags.to_vec();
-    transformed.extend_from_slice(&xmxor(&message, &seed_hash));
-    transformed.reverse();
-    for (index, value) in transformed.iter_mut().enumerate() {
-        *value ^= seed[3 - (index & 3)];
-    }
-
-    let check =
-        0x1800_0001u32 | (((query_hash[0] as u32) & 63) << 14) | (((f13[0] as u32) & 63) << 8);
-    let mut packed = Vec::with_capacity(11 + transformed.len());
-    packed.push(0xca);
-    packed.extend_from_slice(&le32(entropy.packed));
-    packed.extend_from_slice(&le32(check));
-    packed.extend_from_slice(&transformed);
-    packed.push((entropy.medusa_nonce >> 16) as u8);
-    packed.push((entropy.medusa_nonce >> 24) as u8);
-
-    let key = md5_bytes(&SIGN_KEY[..16]);
-    let iv = md5_bytes(&SIGN_KEY[16..]);
-    let encrypted = AesV5::new(&key, ts).encrypt(&packed, &iv)?;
-
-    let mut prefix = le32(5).to_vec();
-    prefix.extend_from_slice(&MAGIC);
-    let timestamp = le32(ts);
-    for (index, value) in prefix.iter_mut().enumerate() {
-        *value ^= timestamp[index & 3];
-    }
-
-    let mut output = prefix;
-    output.push(entropy.medusa_nonce as u8);
-    output.push((entropy.medusa_nonce >> 8) as u8);
-    output.push(0);
-    output.push(1);
-    output.extend_from_slice(&encrypted);
-    Ok(base64::engine::general_purpose::STANDARD.encode(output))
+/// The real x-ladon paired with [`playback_argus`]: same license and aid as
+/// argus, fresh random bytes (helios keeps its own license).
+fn playback_ladon(ts: u32) -> String {
+    let random: [u8; 4] = rand::thread_rng().gen();
+    super::ladon::ladon_encrypt(ts as i64, ARGUS_LICENSE, APP_ID, &random)
 }
 
 fn anonymous_medusa_token(nonce: &str) -> String {
@@ -670,11 +568,13 @@ fn anonymous_medusa_token(nonce: &str) -> String {
     format!("A{nonce}{}", "A".repeat(24 - nonce.len()))
 }
 
-/// Enhanced Medusa envelope for the anonymous playback route.
+/// Enhanced Medusa envelope shared by every playback door since core +217.
 ///
 /// Ported field-for-field from `Amor5207/lvguo-tv` v2.0.8 commit `32fcdfdb`,
-/// `web/internal/sign/v5.go::medusaV5`. The older [medusa] above remains
-/// untouched because the legacy playback door still depends on its profile.
+/// `web/internal/sign/v5.go::medusaV5`, with the +217 change that zeroed
+/// FLAGS (the lvguo/+216 value was `[0x44, 0x80, 0, …]`). The pooled doors
+/// used a slimmer legacy medusa until +217 unified them onto this shape;
+/// only `identity.device_id` is read, so pooled callers pass an empty egdi.
 fn anonymous_medusa(
     query_hash: &[u8; 32],
     body_md5: &[u8; 16],
@@ -684,7 +584,7 @@ fn anonymous_medusa(
     state: &ProcessState,
     entropy: AnonymousEntropy,
 ) -> Result<String, String> {
-    const FLAGS: [u8; 8] = [0x44, 0x80, 0, 0, 0, 0, 0, 0];
+    const FLAGS: [u8; 8] = [0; 8];
     const ENV_13: i64 = -2;
     const ENV_14: i64 = 200;
     const NESTED: [(i64, i64); 4] = [(1, 305), (2, 4), (3, 694367), (5, 1621072674)];
@@ -1064,12 +964,15 @@ pub(crate) fn sign_anonymous_playback_v5(
             ),
             (
                 "x-argus".to_string(),
-                base64::engine::general_purpose::STANDARD.encode(le32(ts)),
+                playback_argus(
+                    &query,
+                    &body_md5,
+                    ts,
+                    identity.device_id,
+                    identity.install_id,
+                ),
             ),
-            (
-                "x-ladon".to_string(),
-                base64::engine::general_purpose::STANDARD.encode(ts.to_be_bytes()),
-            ),
+            ("x-ladon".to_string(), playback_ladon(ts)),
             ("x-helios".to_string(), helios(ts, entropy.helios)),
             ("x-medusa".to_string(), medusa),
             ("x-xs-from-web".to_string(), "0".to_string()),
@@ -1121,11 +1024,42 @@ fn sign_v5_request(
             continue;
         }
 
-        let entropy = entropy();
-        let medusa = medusa(&query_hash, &body_md5, ts, identity, state, entropy)?;
+        let entropy = anonymous_entropy();
+        let medusa = anonymous_medusa(
+            &query_hash,
+            &body_md5,
+            ts,
+            now_ms,
+            &AnonymousV5Identity {
+                device_id: identity.device_id,
+                install_id: identity.install_id,
+                cdid: identity.cdid,
+                egdi: "",
+            },
+            state,
+            entropy,
+        )?;
         let url = format!("{base}?{query}");
+        // +217 full envelope: the pooled doors gained real x-gorgon /
+        // x-argus / x-ladon between khronos and helios; without them every
+        // door answers HTTP 200 with an empty body.
         let mut headers = vec![
             ("x-khronos".to_string(), ts.to_string()),
+            (
+                "x-gorgon".to_string(),
+                super::gorgon::generate_v5_gorgon(&query, body.unwrap_or(&[]), ts, entropy.gorgon),
+            ),
+            (
+                "x-argus".to_string(),
+                playback_argus(
+                    &query,
+                    &body_md5,
+                    ts,
+                    identity.device_id,
+                    identity.install_id,
+                ),
+            ),
+            ("x-ladon".to_string(), playback_ladon(ts)),
             ("x-helios".to_string(), helios(ts, entropy.helios)),
             ("x-medusa".to_string(), medusa),
             ("User-Agent".to_string(), USER_AGENT.to_string()),
@@ -1167,7 +1101,7 @@ mod tests {
             &[],
         );
         assert!(playback_envelope_is_full(&query));
-        assert!(!playback_envelope_is_full(&query.replace("&dpi=480", "")));
+        assert!(!playback_envelope_is_full(&query.replace("&dpi=280", "")));
         assert!(!playback_envelope_is_full(
             "aid=8662&_rticket=1700000000000"
         ));
@@ -1192,8 +1126,8 @@ mod tests {
              &language=zh\
              &os_api=31\
              &manifest_version_code=74332\
-             &resolution=1312*2848\
-             &dpi=480\
+             &resolution=1920*1080\
+             &dpi=280\
              &host_abi=arm64-v8a\
              &dragon_device_type=phone\
              &pv_player=74332\
@@ -1266,6 +1200,50 @@ mod tests {
             name.as_str(),
             "Content-Type" | "Content-Encoding" | "x-ss-stub"
         )));
+    }
+
+    #[test]
+    fn pooled_doors_carry_the_full_envelope_in_order() {
+        // +217: khronos, gorgon, argus, ladon, helios, medusa, UA, Accept,
+        // then the POST body headers. The old five-header envelope answers
+        // HTTP 200 with an empty body on every door.
+        let base = "https://example.invalid/novel/player/multi_video_model/v1/";
+        let signed =
+            sign_playback_v5(base, b"{}", &identity("dev-1", "iid-2", "cdid-3")).expect("sign");
+        let names: Vec<&str> = signed.headers.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "x-khronos",
+                "x-gorgon",
+                "x-argus",
+                "x-ladon",
+                "x-helios",
+                "x-medusa",
+                "User-Agent",
+                "Accept",
+                "Content-Type",
+                "Content-Encoding",
+                "x-ss-stub",
+            ]
+        );
+        assert!(signed.headers.iter().all(|(_, value)| !value.is_empty()));
+        let get = sign_playback_v5_get(base, &[], &identity("dev-1", "iid-2", "cdid-3"))
+            .expect("sign get");
+        let names: Vec<&str> = get.headers.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "x-khronos",
+                "x-gorgon",
+                "x-argus",
+                "x-ladon",
+                "x-helios",
+                "x-medusa",
+                "User-Agent",
+                "Accept",
+            ]
+        );
     }
 
     #[test]
@@ -1375,7 +1353,9 @@ mod tests {
         .expect("anonymous medusa");
         assert_eq!(
             hex::encode(Sha256::digest(medusa.as_bytes())),
-            "1dcbde6e6b80b7270d7276a129fc88ff71596f478549e0b5f09893a19c8ae35d"
+            // +217 zeroed FLAGS, so this no longer matches the lvguo
+            // reference hash; helios above still does.
+            "5e881c8efff654c895b0748209bf4340fee76615696a0d05a8b33f6f6fa31928"
         );
     }
 }

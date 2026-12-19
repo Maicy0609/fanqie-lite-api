@@ -269,7 +269,7 @@ committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #5
 重新生成 baseline 需要维护者本地的 `11f463a9` 快照。日常验证只依赖仓库内的
 `scripts/upstream-baseline.json` 与 `scripts/check_upstream_blobs.py`，不需要上游检出。
 
-**当前判断标准**：完整门禁通过，89 个登记为 identical 的文件仍与基线一致，偏离、
+**当前判断标准**：完整门禁通过，86 个登记为 identical 的文件仍与基线一致，偏离、
 未搬运与本地独有文件均已分类。`tests/` 已包含本地独有的 gzip 签名输入测试，
 不能再要求整个 `tests/` 与上游逐字节一致。
 
@@ -332,6 +332,8 @@ committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #5
 | 独立维护 | `tests/common/mod.rs` | 实验性账号写连带：契约测试脚手架构造 `Ctx` 时补实验开关字段（默认关）与 `account_write_pacing_ms: 0`（契约测试关限速） | 无（仅测试脚手架补字段） |
 | 独立维护 | `src/runtime/mod.rs` | 实验性账号写连带：构造 `Ctx` 时补 `experimental_account_write`（默认关）与 `account_write_pacing_ms: 1000` 字段；fqapi-server 按 `--experimental-account-write` 置位 | 无（默认关；显式开启才放行实验路由） |
 
+| 独立维护 | `src/sign/v5.rs`、`src/endpoints/video.rs`、`tests/playback_recovery.rs`、`tests/video_codec_gate.rs` | 短剧播放对齐 Novel Sound core +217（2026-12-19，预编译 core 字符串 diff + 反汇编逐字段实证）：V5 UA `com.phoenix.read/73932`→`74332`（与 query 版本 7.4.3.32/74332 对齐）；model 门 path `/novel/player/video_model/v1/`→`/novel/player/multi_video_model/v1/`，pooled 门 query `resolution`/`dpi` `1312*2848`/`480`→`1920*1080`/`280`（+217 中旧串消失、与 anon 门共用常量，强推断）；model 门请求体由单集形（`video_id`/`content_type: 1004`、`video_platform: 3`、`source: 9`、`from_video_id`）改为 mixed-map 形（`mixed_video_id_map: {"1004": [vid]}`、`video_platform: 1024`，保留 `device_level: 3`，无 `dr_scene`/`disable_video_relate_book`），mock/单测同步；第三轮续查：pooled 门签名全信封化（新增真 x-gorgon/x-argus/x-ladon，aid 8662、argus license、大写 stub、install_id 进 bean field 16），anon argus/ladon 假值换真值，pooled medusa 扩成 anon enhanced 形且 FLAGS 改零（anon 同步），model host 顺序对调 c 先 a 后（`src/upstream/playback_routes.rs` 同步） | **有**：model 两门改走 multi 路径与 mixed-map 请求体且尝试顺序对调，五门签名信封与 medusa 形态变化，V5 请求 UA 版本段变化 |
+
 ### 3.4 与上游一致的源文件（逐字节一致）
 
 比对基准是**已同步到的上游提交**（当前 `11f463a9`，2026-12-05；这是上游最后一个含
@@ -348,13 +350,13 @@ for p in $(git -C /path/to/fqapp ls-tree -r --name-only 11f463a9 rust/src rust/t
 done
 ```
 
-当前本地 `src/` 有 86 个文件：65 个 identical、17 个 deviates、4 个 local_only。
-`tests/` 有 24 个文件：18 个 identical、1 个 deviates、5 个 local_only；`testdata/` 6 个文件全部
-identical。identical 合计 89 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
+当前本地 `src/` 有 86 个文件：64 个 identical、18 个 deviates、4 个 local_only。
+`tests/` 有 24 个文件：16 个 identical、3 个 deviates、5 个 local_only；`testdata/` 6 个文件全部
+identical。identical 合计 86 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
 not_ported 文件未进入本地 `src/`。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
-`11f463a9` 的 89 个一致文件，并登记 18 个偏离、5 个不搬、9 个本地独有
+`11f463a9` 的 86 个一致文件，并登记 21 个偏离、5 个不搬、9 个本地独有
 （`src/runtime/mod.rs`、`src/endpoints/account_write.rs`、`tests/account_write_contract.rs`、`tests/gzip_signature_input.rs`、`tests/series_batch_contract.rs`、`tests/paragraph_reviews_contract.rs`、`tests/search_suggest_contract.rs`、`src/endpoints/video/{cache_sweep,cenc_sample_entry}.rs`）；
 `scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
 在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
@@ -367,7 +369,7 @@ not_ported 文件未进入本地 `src/`。
 基线放在 `scripts/` 而非 `docs/`，是因为 CI 的 `paths-ignore` 忽略 `docs/**` 与 `**.md`，
 而"只改基线"恰恰最该被验证。
 
-**A. 与上游同路径但内容偏离的文件（baseline 的 deviates，共 18 个），外加改名后的
+**A. 与上游同路径但内容偏离的文件（baseline 的 deviates，共 21 个），外加改名后的
 `runtime/mod.rs`（baseline 的 local_only）**：
 
 ```
@@ -382,6 +384,9 @@ src/dispatch.rs        src/endpoints/mod.rs
 src/endpoints/shuqi/tests.rs
 src/endpoints/video/unsigned_get_cap.rs
 tests/common/mod.rs
+src/sign/v5.rs
+tests/playback_recovery.rs
+tests/video_codec_gate.rs
 ```
 
 （2026-12-18 实验性账号写新增偏离：`dispatch.rs` 路由实验性账号路径、
@@ -417,7 +422,7 @@ Phase 0 时 47 个源文件逐字节一致；Phase 2 之后 `server.rs` 与 `dev
 `server.rs` 的既有偏离，第 10 批重打了 `endpoints/video.rs` 的 `apply_cenc_index`。
 当时偏离文件仍是八个；随后 metrics 与技术债清理新增
 `upstream/mod.rs`、`upstream/playback_routes.rs`、`endpoints/base.rs` 三个 deviates，
-当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后实验性账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，当前 identical 89 / deviates 18 / local_only 9。
+当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后实验性账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，当前 identical 86 / deviates 21 / local_only 9。
 
 ---
 

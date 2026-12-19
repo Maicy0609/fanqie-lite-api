@@ -467,7 +467,7 @@ async fn stream_variants_do_not_merge_bytevc2_tiers() {
     assert!(!body.to_string().contains(REJECTED_URL), "{body}");
 }
 
-/// The official single-episode door (`/novel/player/video_model/v1/`) answers
+/// The official single-episode door (`/novel/player/multi_video_model/v1/`) answers
 /// `data.video_model` in both the object and the string form; both must reach
 /// the shared parser, and the request must carry that door's own HAR params.
 #[tokio::test]
@@ -510,7 +510,7 @@ async fn the_single_episode_model_door_parses_both_video_model_shapes() {
             .unwrap_or_else(|| panic!("{name}: the legacy v5 door must be asked"));
         let model_request = requests
             .iter()
-            .find(|request| request.path == "/novel/player/video_model/v1/")
+            .find(|request| request.path == "/novel/player/multi_video_model/v1/")
             .unwrap_or_else(|| panic!("{name}: the single-episode door must be asked"));
         assert_eq!(model_request.method, "POST", "{name}");
         assert_eq!(
@@ -526,21 +526,24 @@ async fn the_single_episode_model_door_parses_both_video_model_shapes() {
         );
         let plain = fqapi_core::crypto::gunzip(&model_request.body).expect("gzip model body");
         let wire: Value = serde_json::from_slice(&plain).expect("model JSON body");
-        assert_eq!(wire["content_type"], json!(1004), "{name}");
-        assert_eq!(wire["video_id"], json!("episode"), "{name}");
+        assert_eq!(
+            wire["mixed_video_id_map"],
+            json!({ "1004": ["episode"] }),
+            "{name}"
+        );
+        assert!(wire.get("content_type").is_none(), "{name}");
+        assert!(wire.get("video_id").is_none(), "{name}");
         assert_eq!(
             wire["biz_param"],
             json!({
                 "detail_page_version": 0,
                 "device_level": 3,
                 "disable_digg_stat": false,
-                "from_video_id": "",
                 "need_all_video_definition": true,
                 "need_mp4_align": false,
-                "source": 9,
                 "use_os_player": false,
                 "use_server_dns": false,
-                "video_platform": 3,
+                "video_platform": 1024,
             }),
             "{name}"
         );

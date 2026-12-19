@@ -56,7 +56,6 @@
     "src/sign/protobuf.rs": "f720136aac900ffab189c9c5a70fb5be533f1fd4",
     "src/sign/simon.rs": "1924d370bd58839d513430b5e5c605af0e032e16",
     "src/sign/sm3.rs": "4295b4f60a336731dd40578a8b577a40c456670a",
-    "src/sign/v5.rs": "6ca9a19ef4683bbd919f428eeaba019b8123dfaa",
     "src/sign/v5_tables.rs": "efe71c6b9989fbec81b26c1447f401ceea022d8f",
     "src/static_files.rs": "836ba67439ec354823f07adb3cfa158868a9e697",
     "src/timeutil.rs": "b80f83dbc5f55e8aced77ca273babab5c4040d6d",
@@ -90,14 +89,12 @@
     "tests/loopback_guard.rs": "96ae6887433cab34f555b6df76e0deca71166e41",
     "tests/manga_end_to_end.rs": "16ee40c30f98512e10e6e50092c03394b36b9de0",
     "tests/mock_upstream_contract.rs": "5dc8c2e4afa0dda84b7b792d2c33ea37c9857771",
-    "tests/playback_recovery.rs": "52b37f77dfe60da03b41f0ec77e782ac5551842d",
     "tests/playlet_interaction_contract.rs": "37f1b8315d829933e09defe2ff4ad705db1c3d6d",
     "tests/router_contract.rs": "802d576ef0f66a55160c6c7389f955afa7598873",
     "tests/shuqi_contract.rs": "de7e9e0d8ea44564e9058484db4f0a078c1b1ef9",
     "tests/shuqi_live.rs": "2aeeb56c1293904b978213501dbca78b78ebccc0",
     "tests/static_and_loopback.rs": "890bf876e74e07acb7da5c65ead7ba34922ac9fd",
-    "tests/upstream_retry.rs": "50bd906d181f3f17fb01cb5f1f113bd2eb6f9fc3",
-    "tests/video_codec_gate.rs": "f4299bf2257a335db097ac4e43a6a7ab3f45e64a"
+    "tests/upstream_retry.rs": "50bd906d181f3f17fb01cb5f1f113bd2eb6f9fc3"
   },
   "deviates": [
     "src/config.rs",
@@ -115,9 +112,12 @@
     "src/lib.rs",
     "src/network.rs",
     "src/server.rs",
+    "src/sign/v5.rs",
     "src/upstream/mod.rs",
     "src/upstream/playback_routes.rs",
-    "tests/common/mod.rs"
+    "tests/common/mod.rs",
+    "tests/playback_recovery.rs",
+    "tests/video_codec_gate.rs"
   ],
   "not_ported": [
     "src/api/mod.rs",

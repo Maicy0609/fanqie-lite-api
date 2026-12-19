@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard};
 
 const V5_PATH: &str = LEGACY_V5_PLAYER_PATH;
-const MODEL_PATH: &str = "/novel/player/video_model/v1/";
+const MODEL_PATH: &str = "/novel/player/multi_video_model/v1/";
 const TAB_PATH: &str = "/reading/bookapi/video_tab/multi_video_model/v1/";
 const VIDEO_ID: &str = "7312345678901234567";
 
@@ -214,7 +214,7 @@ async fn empty_player_doors_fall_back_to_the_signed_video_tab_door_on_the_same_i
             MODEL_PATH,
             TAB_PATH,
         ],
-        "anonymous door, its re-probe, v5, model-a, model-c, then one video_tab door"
+        "anonymous door, its re-probe, v5, model-c, model-a, then one video_tab door"
     );
     assert!(is_anon(playback[0]) && playback[0].method == "POST");
     assert!(

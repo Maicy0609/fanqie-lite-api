@@ -93,7 +93,7 @@ V5 播放签名：
 | `APP_ID` | `8662` | `src/sign/v5.rs:19` |
 | `VERSION_CODE` / `VERSION_NAME` | `74332` / `7.4.3.32` | `:20-21` |
 | `CHANNEL` / `DEVICE_TYPE` / `DEVICE_BRAND` | `vivo_8662_64` / `PGT-AN10` / `HONOR` | `:22-25` |
-| `OS_VERSION` / `OS_API` / `RESOLUTION` / `DPI` | `12` / `31` / `1312*2848` / `480` | `:24-28` |
+| `OS_VERSION` / `OS_API` / `RESOLUTION` / `DPI` | `12` / `31` / `1920*1080` / `280`（+217 对齐，见 UPSTREAM.md §3.3） | `:24-28` |
 | 门 URL | `ANONYMOUS_PLAYER_URL`、`VIDEO_TAB_PLAYER_PATH`、`VIDEO_MODEL_PLAYER_PATH` | `src/endpoints/video.rs:48-53` |
 | `FALLBACK_USER_AGENT` | `com.xs.fm/632 …` | `src/endpoints/video.rs:35` |
 

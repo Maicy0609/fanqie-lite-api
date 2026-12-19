@@ -13,6 +13,10 @@
 
 - **依赖补丁升级关闭两个真实可达漏洞**：`webpki-roots`/`webpki-root-certs` 1.0.9→1.0.12、`rustls-webpki` 0.103.15→0.103.17，移除含已公开中间私钥的 emSign 根（RUSTSEC-2026-0381/0382/0383，上游 TLS 验证可被伪造证书）；`serde_json` 1.0.151→1.0.157，修复特制 RawValue 嵌套 payload 解析不可信上游 JSON 时绕过深度限制的栈溢出（RUSTSEC-2026-0650）。同 semver 定向升级，未顺带升无关依赖。
 
+### Fixed
+
+- **短剧播放对齐 Novel Sound core +217**：V5 UA `com.phoenix.read/73932`→`74332`，model 门 path `/novel/player/video_model/v1/`→`/novel/player/multi_video_model/v1/`、pooled 门 query `resolution`/`dpi` 对齐 `1920*1080`/`280`，且 model 门请求体由单集形（`video_id`/`content_type: 1004`、`video_platform: 3`、`source: 9`、`from_video_id`）改为 mixed-map 形（`mixed_video_id_map: {"1004": [vid]}`、`video_platform: 1024`，保留 `device_level: 3`，无 `dr_scene`/`disable_video_relate_book`；+216→+217 预编译 core 反汇编逐字段确认，旧形五门全回 HTTP 200 空 body）。第三轮反汇编续查（Maicy 本地新 body 仍空后）：pooled 门（v5/model/tab）签名全信封化——新增真 `x-gorgon`/`x-argus`/`x-ladon`（aid 8662、argus license、大写 stub、install_id 进 bean field 16），anon 门的 argus/ladon 假值换真值；pooled medusa 由旧形扩成 anon enhanced 形且 FLAGS 改零（anon 同步改零，lvguo 参考向量随之更新）；model 两门 host 顺序对调为 sinfonlinec 先、sinfonlinea 后。query 袋与注册画像经逐项核对与 +217 一致、未改。第四轮（Maicy 本地 anon 注册+慢网络吃满 12s fetch 预算、ladder 未轮到 model 门）：非 model 门在 plan 中尚有 model 门待试时预留 5s 预算（`MODEL_DOOR_RESERVE`），只剩预留时跳过、封顶超时不终止 ladder——门序与 +217 一致，预算分配无 +217 证据，属本项目设计选择。`sign/v5.rs` 与两个播放测试由此成为登记偏离（identical 86 / deviates 21 / local_only 9）。
+
 ### Added
 
 - **实验性账号写 + Cookie 个性化推荐（默认关闭）**：`--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 开启后新增 6 条账号域路由——书架 add/delete/update（分组）、进度同步、评论发表（四元组须显式给出，无猜测默认值）、个性化首页推荐（只读，参数与 homepage 一致仅多 Cookie 头）。关时 403，`--no-account-routes` 一并关闭，`--anonymous-read` 绝不放行；参数本地严格校验超界 400 不透传，写操作本地限速防批量/高频。**真实写操作从未执行验证**，配方证据/合规要求/个性化只读验证（带 Cookie 条目 111 vs 不带 101，证据弱-中）见 `docs/ACCOUNT-WRITE-API.md`。文档路径 76 条，dispatch/endpoints-mod 等成为登记偏离（identical 89 / deviates 18 / local_only 9）。

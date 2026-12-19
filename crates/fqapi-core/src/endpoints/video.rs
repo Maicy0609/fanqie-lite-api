@@ -50,7 +50,7 @@ const ANONYMOUS_PLAYER_URL: &str =
 
 const VIDEO_TAB_PLAYER_PATH: &str = "/reading/bookapi/video_tab/multi_video_model/v1/";
 
-const VIDEO_MODEL_PLAYER_PATH: &str = "/novel/player/video_model/v1/";
+const VIDEO_MODEL_PLAYER_PATH: &str = "/novel/player/multi_video_model/v1/";
 
 /// Hard cap on playback-door attempts per request, re-probe and rotation round
 /// included.
@@ -79,6 +79,34 @@ const BYTEVC2_CODEC: &str = "bytevc2";
 /// A rotation needs this much caller budget left to be worth attempting: a
 /// replacement registration is several round trips.
 const ROTATION_MIN_BUDGET: Duration = Duration::from_millis(1_500);
+
+/// Budget held back for the `VideoModel` doors while earlier doors run.
+///
+/// Design choice (no +217 evidence for per-door budgets; the door order
+/// itself matches +217): the anonymous door registers/refreshes its identity
+/// inline, so on a slow network it can eat the whole 12s fetch budget and
+/// the ladder never reaches the model doors — the path +217 actually
+/// reopened. Non-model doors therefore stop this far short of the fetch
+/// deadline whenever a model door is still pending in the plan.
+const MODEL_DOOR_RESERVE: Duration = Duration::from_secs(5);
+
+/// The deadline one door attempt may run to. `None` skips the door: a
+/// non-model door with only the model reserve left must not start.
+fn door_attempt_deadline(
+    now: Instant,
+    deadline: Instant,
+    is_model: bool,
+    model_pending: bool,
+) -> Option<Instant> {
+    if is_model || !model_pending {
+        return Some(deadline);
+    }
+    // The reserve never takes more than half of what is left: short
+    // codec-retry rounds (2.5s) must still walk the doors in plan order.
+    let reserve = MODEL_DOOR_RESERVE.min(deadline.saturating_duration_since(now) / 2);
+    let capped = deadline.checked_sub(reserve)?;
+    (now < capped).then_some(capped)
+}
 
 /// Reading directory endpoint used as the primary pseries directory source.
 const DIRECTORY_READING_URL: &str =
@@ -401,21 +429,26 @@ fn anonymous_playback_body(video_id: &str) -> ApiResult<Vec<u8>> {
 }
 
 fn video_model_body(video_id: &str) -> ApiResult<Vec<u8>> {
+    // Novel Sound core +217 changed this door's body from the single-episode
+    // shape (`video_id`/`content_type: 1004`, `video_platform: 3`,
+    // `source: 9`, `from_video_id`) to the mixed-map shape the v5 door uses,
+    // keeping `device_level: 3` and dropping `dr_scene` /
+    // `disable_video_relate_book`. The old shape now answers HTTP 200 with an
+    // empty body on every door.
     let plain = serde_json::to_vec(&json!({
         "biz_param": {
             "detail_page_version": 0,
             "device_level": 3,
             "disable_digg_stat": false,
-            "from_video_id": "",
             "need_all_video_definition": true,
             "need_mp4_align": false,
-            "source": 9,
             "use_os_player": false,
             "use_server_dns": false,
-            "video_platform": 3,
+            "video_platform": 1024,
         },
-        "content_type": 1004,
-        "video_id": video_id,
+        "mixed_video_id_map": {
+            "1004": [video_id],
+        },
     }))
     .map_err(|error| ApiError::Internal(format!("marshal video model body: {error}")))?;
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -748,13 +781,25 @@ async fn fetch_playback_model(
     } else {
         playback_routes::with_state(|state| state.plan(playback_routes::now_ms(), speculative))
     };
-    for route in plan {
+    for (index, route) in plan.iter().enumerate() {
+        let route = *route;
         if recovery.skip_routes.contains(&route) {
             continue;
         }
         if recovery.attempts >= MAX_PLAYBACK_ATTEMPTS || Instant::now() >= deadline {
             break;
         }
+        let model_pending = plan[index + 1..].iter().any(|later| {
+            later.door == playback_routes::Door::VideoModel && !recovery.skip_routes.contains(later)
+        });
+        let Some(attempt_deadline) = door_attempt_deadline(
+            Instant::now(),
+            deadline,
+            route.door == playback_routes::Door::VideoModel,
+            model_pending,
+        ) else {
+            continue;
+        };
         let route_parked =
             playback_routes::with_state(|state| state.parked(route, playback_routes::now_ms()));
         let mut reprobe = false;
@@ -769,7 +814,7 @@ async fn fetch_playback_model(
                     &recovery.bodies,
                     route,
                     recovery.pin.as_deref(),
-                    deadline,
+                    attempt_deadline,
                 ),
             )
             .await;
@@ -802,7 +847,7 @@ async fn fetch_playback_model(
                 && !route_parked
                 && !speculative
                 && recovery.attempts < MAX_PLAYBACK_ATTEMPTS
-                && Instant::now() + REPROBE_MIN_BUDGET < deadline
+                && Instant::now() + REPROBE_MIN_BUDGET < attempt_deadline
                 && crate::upstream::budget::remaining()
                     .is_none_or(|left| left > REPROBE_MIN_BUDGET);
             if can_reprobe && crate::upstream::budget::retry_pause(SAME_DOOR_REPROBE_DELAY).await {
@@ -834,7 +879,11 @@ async fn fetch_playback_model(
             }
             DoorOutcome::Deadline => {
                 playback_routes::with_state(|state| state.failed(route, now, false));
-                break;
+                // A capped door timing out must not end the ladder while
+                // the model reserve is still unspent.
+                if Instant::now() >= deadline {
+                    break;
+                }
             }
         }
     }
@@ -4623,3 +4672,38 @@ mod spade_vectors;
 mod unsigned_get_cap;
 #[cfg(test)]
 mod variant_url_shapes;
+
+#[cfg(test)]
+mod door_budget_tests {
+    use super::*;
+
+    #[test]
+    fn non_model_doors_stop_short_of_the_model_reserve() {
+        let start = Instant::now();
+        let deadline = start + VIDEO_FETCH_BUDGET;
+        assert_eq!(
+            door_attempt_deadline(start, deadline, false, true),
+            Some(deadline - MODEL_DOOR_RESERVE)
+        );
+        // A short retry round keeps half its budget for earlier doors.
+        let retry_deadline = start + CODEC_RETRY_BUDGET;
+        assert_eq!(
+            door_attempt_deadline(start, retry_deadline, false, true),
+            Some(retry_deadline - CODEC_RETRY_BUDGET / 2)
+        );
+    }
+
+    #[test]
+    fn model_doors_and_tail_doors_keep_the_full_deadline() {
+        let start = Instant::now();
+        let deadline = start + VIDEO_FETCH_BUDGET;
+        assert_eq!(
+            door_attempt_deadline(start, deadline, true, true),
+            Some(deadline)
+        );
+        assert_eq!(
+            door_attempt_deadline(start, deadline, false, false),
+            Some(deadline)
+        );
+    }
+}
