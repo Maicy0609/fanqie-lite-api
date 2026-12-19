@@ -10,6 +10,20 @@
 //! URLs, account routes and some normalised fields still need client-side
 //! adaptation; see `docs/API.md`.
 
+#![warn(
+    clippy::redundant_closure_for_method_calls,
+    clippy::map_unwrap_or,
+    clippy::manual_let_else,
+    clippy::redundant_else,
+    clippy::match_same_arms,
+    clippy::single_match_else,
+    clippy::uninlined_format_args,
+    clippy::redundant_clone,
+    clippy::cloned_instead_of_copied,
+    clippy::filter_map_next,
+    clippy::needless_pass_by_value,
+    clippy::manual_string_new
+)]
 pub mod admin;
 pub mod auth;
 pub mod capabilities;

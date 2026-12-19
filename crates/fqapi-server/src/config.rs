@@ -243,7 +243,7 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        match parse_from(args.iter().map(|s| s.to_string()), |key| {
+        match parse_from(args.iter().map(std::string::ToString::to_string), |key| {
             env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
         })? {
             ParseOutcome::Run(cfg) => Ok(*cfg),

@@ -67,7 +67,7 @@ pub(crate) async fn device_report(state: &AppState) -> Option<(u64, Vec<u8>)> {
 fn count_devices(body: &[u8]) -> u64 {
     serde_json::from_slice::<serde_json::Value>(body)
         .ok()
-        .and_then(|value| value.get("devices").and_then(|d| d.as_u64()))
+        .and_then(|value| value.get("devices").and_then(serde_json::Value::as_u64))
         .unwrap_or(0)
 }
 

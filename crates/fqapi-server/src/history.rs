@@ -42,8 +42,7 @@ impl History {
     pub fn record(&self, method: &str, path: &str, status: u16, millis: u64) {
         let at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+            .map_or(0, |d| d.as_secs());
         let Ok(mut entries) = self.entries.lock() else {
             return;
         };

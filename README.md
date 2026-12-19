@@ -23,7 +23,7 @@
 
 ## 能不能用：先看这三条
 
-- **状态**：个人/小团队自托管项目，独立维护中。核心与上游冻结基线 `11f463a9` 的关系以文件为单位登记：84 个文件逐字节一致，其余偏离、未搬运与本地独有文件见 [[`docs/UPSTREAM.md`](docs/UPSTREAM.md)](docs/UPSTREAM.md) §3。
+- **状态**：个人/小团队自托管项目，独立维护中。核心与上游冻结基线 `11f463a9` 的关系以文件为单位登记：82 个文件逐字节一致，其余偏离、未搬运与本地独有文件见 [[`docs/UPSTREAM.md`](docs/UPSTREAM.md)](docs/UPSTREAM.md) §3。
 - **上游随时可能改协议或轮换签名密钥**，届时接口会失效，只能更新本项目；失效时要改的常量清单在 [`docs/UPSTREAM.md`](docs/UPSTREAM.md) §6。
 - **单实例设计，适合个人或小团队**：多实例会各自注册设备、放大上游风控风险（详见文末「部署前必须知道」）。
 
@@ -335,7 +335,7 @@ api.media_url("/src/img_abc.jpg")   # 自动带上 ?token=
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked             # 当前基线 479 passed（2 ignored）
+cargo test --workspace --locked             # 当前基线 490 passed（2 ignored）
 python scripts/check_api_doc.py
 python scripts/check_upstream_blobs.py
 cd clients/python && python -m unittest

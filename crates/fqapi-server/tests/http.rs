@@ -171,8 +171,8 @@ async fn build_core_account_write(
         src_dir: dir.join("src").to_string_lossy().into_owned(),
         filters: Arc::new(filters),
         account_write: std::sync::atomic::AtomicBool::new(account_write),
-        account_write_pacing_ms: 1000,
-        account_origin_override: None,
+        account_write_pacing_ms: 0,
+        account_origin_override: Some(upstream_origin.to_string()),
     });
     Arc::new(Server::new(ctx))
 }
@@ -1092,4 +1092,36 @@ async fn account_write_on_anonymous_read_without_token_is_401() {
         .await
         .expect("post");
     assert_eq!(response.status(), 401);
+}
+
+#[tokio::test]
+async fn account_write_full_chain_reaches_mock_upstream() {
+    // Full chain: HTTP auth -> dispatch -> account handler -> mock
+    // upstream (via account_origin_override). Fake cookie only; the
+    // mock answers code=0 for every path.
+    let h = start_account_write("secret", false, true).await;
+    let response = client()
+        .post(h.url("/api/v1/account/fanqie/shelf/add"))
+        .bearer_auth("secret")
+        .header("content-type", "application/json")
+        .body(r#"{"cookie":"sessionid=fake; passport_csrf_token=fake-csrf","book_id":"7432893789598911512"}"#)
+        .send()
+        .await
+        .expect("post");
+    assert_eq!(response.status(), 200);
+    let body = json_body(response).await;
+    assert_eq!(body["code"], 0, "wrapper: {body}");
+    assert_eq!(body["action"], "shelf_add");
+
+    let response = client()
+        .post(h.url("/api/v1/account/fanqie/recommend"))
+        .bearer_auth("secret")
+        .header("content-type", "application/json")
+        .body(r#"{"cookie":"sessionid=fake","tab_type":2}"#)
+        .send()
+        .await
+        .expect("post");
+    assert_eq!(response.status(), 200);
+    let body = json_body(response).await;
+    assert_eq!(body["code"], 0, "wrapper: {body}");
 }

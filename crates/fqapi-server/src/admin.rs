@@ -59,7 +59,7 @@ impl LoginGuard {
         let mut failures = self
             .failures
             .lock()
-            .unwrap_or_else(|error| error.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = Instant::now();
         // Insertion order is chronological, so pruning the window leaves the
         // oldest entry first.
@@ -75,14 +75,14 @@ impl LoginGuard {
     pub fn record_failure(&self) {
         self.failures
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(Instant::now());
     }
 
     pub fn clear(&self) {
         self.failures
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
     }
 }
@@ -113,9 +113,8 @@ async fn login(State(state): State<AppState>, request: Request) -> Response {
         }
         return response;
     }
-    let body = match axum::body::to_bytes(request.into_body(), MAX_LOGIN_BODY).await {
-        Ok(body) => body,
-        Err(_) => return json_error(StatusCode::BAD_REQUEST, "登录请求过大"),
+    let Ok(body) = axum::body::to_bytes(request.into_body(), MAX_LOGIN_BODY).await else {
+        return json_error(StatusCode::BAD_REQUEST, "登录请求过大");
     };
     let params = Params::parse(&String::from_utf8_lossy(&body));
     let token = params.get("token").unwrap_or("").trim();

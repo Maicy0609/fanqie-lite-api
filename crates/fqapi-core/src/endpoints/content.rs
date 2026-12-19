@@ -1,7 +1,7 @@
 //! `content` endpoint.
 
 use futures::future::BoxFuture;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::endpoints::base::{dragon_read_headers, Upstream, UpstreamMode, UpstreamRequestSpec};
 use crate::endpoints::dhcontent::fetch_novel_reader_content;
@@ -41,17 +41,40 @@ async fn handle_single(
         })
         .await?;
 
-    let mut payload: Value = serde_json::from_slice(&raw)
-        .map_err(|e| ApiError::Internal(format!("parse upstream json: {e}")))?;
+    // 2026-12-19: reader/full 整面回空 body，parse 在此 500。空 body、
+    // 解析失败、非零 code 或正文为空都走替代链（full 需 book_id，
+    // 否则图文 DH novel），与段评 ugc 回退同型。
+    let payload: Value = match serde_json::from_slice(&raw) {
+        Ok(v) => v,
+        Err(_) => return fallback_single(ctx, item_id, book_id_hint).await,
+    };
     drop(raw);
+    let mut payload = payload;
     let content = payload
         .get("data")
         .and_then(|d| d.get("content"))
         .and_then(|c| c.as_str())
-        .unwrap_or("");
-    if content.is_empty() {
-        return Ok(payload);
+        .unwrap_or("")
+        .to_string();
+    let code = payload.get("code").and_then(Value::as_i64).unwrap_or(0);
+    if content.is_empty() || code != 0 {
+        let book_id = if book_id_hint.is_empty() {
+            payload
+                .get("data")
+                .and_then(|d| d.get("novel_data"))
+                .and_then(|n| n.get("book_id"))
+                .and_then(|b| b.as_str())
+                .unwrap_or("")
+                .to_string()
+        } else {
+            book_id_hint.to_string()
+        };
+        return match fallback_single(ctx, item_id, &book_id).await {
+            Ok(v) => Ok(v),
+            Err(_) => Ok(payload),
+        };
     }
+    let content = content.as_str();
 
     match crate::crypto::decrypt_upstream(content, &dev.secret_key) {
         Ok(plain) => {
@@ -78,6 +101,16 @@ async fn handle_single(
             }
         }
     }
+}
+
+async fn fallback_single(ctx: &Ctx, item_id: &str, book_id: &str) -> ApiResult<Value> {
+    if !book_id.is_empty() {
+        let payload = json!({"code": 0, "data": {}});
+        if let Ok(v) = fallback_single_from_full(ctx, payload, item_id, book_id).await {
+            return Ok(v);
+        }
+    }
+    fetch_novel_reader_content(ctx, item_id).await
 }
 
 async fn fallback_single_from_full(
@@ -133,7 +166,7 @@ pub fn full_item_content(v: &Value, item_id: &str) -> (String, String, bool) {
     (content, title, ok)
 }
 
-async fn handle_batch(ctx: &Ctx, item_ids: &str) -> ApiResult<Value> {
+async fn handle_batch(ctx: &Ctx, item_ids: &str, book_id: &str) -> ApiResult<Value> {
     let up = Upstream::new(ctx.up.clone());
     let (raw, dev) = up
         .raw_with_device(&UpstreamRequestSpec {
@@ -144,8 +177,20 @@ async fn handle_batch(ctx: &Ctx, item_ids: &str) -> ApiResult<Value> {
         })
         .await?;
 
-    let mut root: Value = serde_json::from_slice(&raw)
-        .map_err(|e| ApiError::Internal(format!("parse upstream json: {e}")))?;
+    // 2026-12-19: batch_full 整面 code=110。带 book_id 时用 full/mget
+    // 多章替代并映射回 batch 形状；无 book_id 透传原错误信封。
+    let root: Value = match serde_json::from_slice(&raw) {
+        Ok(v) => v,
+        Err(_) => return fallback_batch(ctx, item_ids, book_id).await,
+    };
+    let mut root = root;
+    let code = root.get("code").and_then(Value::as_i64).unwrap_or(0);
+    if code != 0 {
+        return match fallback_batch(ctx, item_ids, book_id).await {
+            Ok(v) => Ok(v),
+            Err(_) => Ok(root),
+        };
+    }
     if !matches!(
         root.get("data").and_then(|d| d.as_object()),
         Some(d) if !d.is_empty()
@@ -192,6 +237,38 @@ async fn handle_batch(ctx: &Ctx, item_ids: &str) -> ApiResult<Value> {
     Ok(root)
 }
 
+async fn fallback_batch(ctx: &Ctx, item_ids: &str, book_id: &str) -> ApiResult<Value> {
+    if book_id.is_empty() {
+        return Err(ApiError::Internal(
+            "missing book_id for batch full fallback".to_string(),
+        ));
+    }
+    let ids: Vec<String> = item_ids
+        .split(',')
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if ids.is_empty() || ids.len() > 3000 {
+        return Err(ApiError::BadRequest(
+            "item_ids count out of range for batch fallback".to_string(),
+        ));
+    }
+    let full_resp = get_chapters(ctx, book_id, &ids).await?;
+    let mut out: Map<String, Value> = Map::new();
+    for id in &ids {
+        let (content, title, ok) = full_item_content(&full_resp, id);
+        if ok {
+            out.insert(id.clone(), json!({"title": title, "content": content}));
+        }
+    }
+    if out.is_empty() {
+        return Err(ApiError::Internal(
+            "batch full fallback content missing".to_string(),
+        ));
+    }
+    Ok(json!({"code": 0, "data": out}))
+}
+
 fn handle<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value>> {
     Box::pin(async move {
         let item_ids = params.get_str("item_ids");
@@ -204,7 +281,7 @@ fn handle<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value
 
         let batch = item_ids.contains(',') || api_type == "batch";
         if batch {
-            return handle_batch(ctx, &item_ids).await;
+            return handle_batch(ctx, &item_ids, &params.get_str("book_id")).await;
         }
         if api_type == "novel" {
             return fetch_novel_reader_content(ctx, &item_ids).await;

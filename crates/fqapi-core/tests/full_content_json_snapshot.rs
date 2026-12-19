@@ -154,3 +154,33 @@ async fn content_batch_returns_pass_through_payloads_unchanged() {
         assert_eq!(body, serialized(&upstream), "upstream {upstream}");
     }
 }
+
+#[tokio::test]
+async fn content_batch_code110_falls_back_to_full_mget_with_book_id() {
+    let dir = TempDir::new("content-batch-fallback");
+    let mock = MockUpstream::start(|req| {
+        if req.path.contains("batch_full") {
+            MockReply::json(json!({"code": 110, "data": {}, "message": "ERROR"}))
+        } else {
+            MockReply::json(json!({
+                "code": 0,
+                "data": {"item_infos": {
+                    "10": {"title": "A", "key": "", "content": "正文A"},
+                    "11": {"title": "B", "key": "", "content": "正文B"}
+                }}
+            }))
+        }
+    })
+    .await;
+    let server = build_server(&dir, Some(mock.origin.clone()), &[], &[], &pool_json(1)).await;
+    let (status, body) = body_string(
+        &server,
+        &request("/api/v1/chapters/batch", "item_ids=10,11&book_id=700"),
+    )
+    .await;
+    assert_eq!(status, 200, "body: {body}");
+    let v: Value = serde_json::from_str(&body).expect("json");
+    assert_eq!(v["code"], 0);
+    assert_eq!(v["data"]["10"]["content"], "正文A");
+    assert_eq!(v["data"]["11"]["title"], "B");
+}
