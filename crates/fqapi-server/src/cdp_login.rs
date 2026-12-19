@@ -112,7 +112,7 @@ pub struct LoginJob {
 enum LoginPhase {
     #[default]
     Idle,
-    Running,
+    Running(Option<String>),
     Done(String),
     Failed(String),
 }
@@ -135,11 +135,21 @@ impl LoginJob {
             .phase
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if matches!(*phase, LoginPhase::Running) {
+        if matches!(*phase, LoginPhase::Running(_)) {
             return false;
         }
-        *phase = LoginPhase::Running;
+        *phase = LoginPhase::Running(None);
         true
+    }
+
+    pub fn progress(&self, message: String) {
+        let mut phase = self
+            .phase
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(*phase, LoginPhase::Running(_)) {
+            *phase = LoginPhase::Running(Some(message));
+        }
     }
 
     pub fn finish(&self, result: &Result<String, String>) {
@@ -163,9 +173,9 @@ impl LoginJob {
                 state: "idle",
                 message: None,
             },
-            LoginPhase::Running => LoginSnapshot {
+            LoginPhase::Running(m) => LoginSnapshot {
                 state: "running",
-                message: None,
+                message: m.clone(),
             },
             LoginPhase::Done(m) => LoginSnapshot {
                 state: "done",
@@ -188,8 +198,25 @@ pub fn run_login(opts: &LoginOptions) -> Result<String, String> {
 /// Like [`run_login`], but saves through the server's shared store so the
 /// in-memory cookie status updates without a restart (HTTP trigger path).
 pub fn run_login_into(opts: &LoginOptions, store: Option<&CookieStore>) -> Result<String, String> {
+    run_login_job(opts, store, None)
+}
+
+pub fn run_login_job(
+    opts: &LoginOptions,
+    store: Option<&CookieStore>,
+    job: Option<&LoginJob>,
+) -> Result<String, String> {
     let browser = match &opts.browser {
-        Some(path) => path.clone(),
+        Some(path) => {
+            let cleaned = PathBuf::from(path.to_string_lossy().trim().trim_matches('"'));
+            if !cleaned.is_file() {
+                return Err(format!(
+                    "指定的浏览器不存在：{}。检查 --browser/FQ_BROWSER 路径，                     或改用管理页 /admin 手动粘贴 Cookie。",
+                    cleaned.display()
+                ));
+            }
+            cleaned
+        }
         None => find_browser().ok_or_else(|| {
             "未找到 Chrome/Edge/Chromium。请安装其一，或用 --browser <path> 指定，\
              或改用管理页 /admin 手动粘贴 Cookie。"
@@ -210,8 +237,17 @@ pub fn run_login_into(opts: &LoginOptions, store: Option<&CookieStore>) -> Resul
     // A stale port file from a previous run would point at a dead browser.
     let _ = std::fs::remove_file(profile.join("DevToolsActivePort"));
 
-    let mut child = launch(&browser, &profile, opts.renew)?;
-    let result = capture(&profile, opts, store);
+    let profile = profile.canonicalize().unwrap_or_else(|_| profile.clone());
+    let log_path = profile.join("browser-launch.log");
+    let mut child = launch(&browser, &profile, opts.renew, &log_path)?;
+    if let Some(job) = job {
+        job.progress(format!(
+            "已启动 {}（pid {}），请在打开的窗口完成登录。",
+            browser.display(),
+            child.id()
+        ));
+    }
+    let result = capture(&profile, opts, store, &mut child, &browser, &log_path);
     // Browser.close is best-effort inside capture; always reap the child
     // so no orphaned browser keeps the profile locked.
     let _ = child.kill();
@@ -241,19 +277,28 @@ fn gui_available_from(display: bool, wayland: bool) -> bool {
     }
 }
 
-fn launch(browser: &Path, profile: &Path, headless: bool) -> Result<Child, String> {
+fn launch(
+    browser: &Path,
+    profile: &Path,
+    headless: bool,
+    log_path: &Path,
+) -> Result<Child, String> {
     let mut cmd = Command::new(browser);
     cmd.arg(format!("--user-data-dir={}", profile.display()))
         .arg("--remote-debugging-port=0")
+        .arg("--remote-debugging-address=127.0.0.1")
         .arg("--no-first-run")
         .arg("--no-default-browser-check");
     if headless {
         cmd.arg("--headless=new").arg("--disable-gpu");
+    } else {
+        cmd.arg("--new-window");
     }
+    let stderr = std::fs::File::create(log_path).map_or_else(|_| Stdio::null(), Stdio::from);
     cmd.arg(LOGIN_URL)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(stderr);
     cmd.spawn().map_err(|e| {
         format!(
             "启动浏览器 {} 失败：{e}。确认 Chrome/Edge 可正常打开（无桌面环境请改用\
@@ -267,9 +312,12 @@ fn capture(
     profile: &Path,
     opts: &LoginOptions,
     store: Option<&CookieStore>,
+    child: &mut Child,
+    browser: &Path,
+    log_path: &Path,
 ) -> Result<String, String> {
     let deadline = Instant::now() + opts.timeout;
-    let ws_url = wait_for_ws_url(profile, deadline)?;
+    let ws_url = wait_for_ws_url(profile, deadline, child, browser, log_path)?;
     let mut cdp = Cdp::connect(&ws_url)?;
     if !opts.renew {
         eprintln!("已打开番茄登录页，请在浏览器窗口完成登录（可扫码）；检测到登录态后自动保存…");
@@ -371,7 +419,24 @@ fn cookie_header_from_cdp(cookies: &[serde_json::Value]) -> Option<String> {
     (has_session && has_csrf).then(|| parts.join("; "))
 }
 
-fn wait_for_ws_url(profile: &Path, deadline: Instant) -> Result<String, String> {
+fn stderr_tail(log_path: &Path) -> String {
+    std::fs::read_to_string(log_path).map_or_default(|t| {
+        let tail: Vec<&str> = t.lines().rev().take(3).collect();
+        tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+    })
+}
+
+fn wait_for_ws_url(
+    profile: &Path,
+    deadline: Instant,
+    child: &mut Child,
+    browser: &Path,
+    log_path: &Path,
+) -> Result<String, String> {
+    // Debug port should appear within seconds; cap separately so a
+    // browser that never starts does not fake "running" for 5 minutes.
+    let port_deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = deadline.min(port_deadline);
     let port_file = profile.join("DevToolsActivePort");
     loop {
         if let Ok(text) = std::fs::read_to_string(&port_file) {
@@ -387,12 +452,21 @@ fn wait_for_ws_url(profile: &Path, deadline: Instant) -> Result<String, String> 
                 }
             }
         }
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(format!(
+                "浏览器 {} 启动后即退出（{status}），窗口未打开。stderr: {}。\
+                 或改用管理页 /admin 手动粘贴 Cookie。",
+                browser.display(),
+                stderr_tail(log_path)
+            ));
+        }
         if Instant::now() >= deadline {
-            return Err(
-                "浏览器调试端口未就绪（DevToolsActivePort 未出现）。确认 Chrome/Edge \
-                 可正常启动，或改用管理页 /admin 手动粘贴 Cookie。"
-                    .to_string(),
-            );
+            return Err(format!(
+                "浏览器 {} 调试端口 30 秒未就绪。stderr: {}。确认 Chrome/Edge \
+                 可正常启动，或改用管理页 /admin 手动粘贴 Cookie。",
+                browser.display(),
+                stderr_tail(log_path)
+            ));
         }
         std::thread::sleep(Duration::from_millis(300));
     }
@@ -465,11 +539,22 @@ fn known_browser_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     #[cfg(target_os = "windows")]
     {
-        for var in ["ProgramFiles", "ProgramFiles(x86)", "LocalAppData"] {
-            if let Some(base) = std::env::var_os(var) {
-                let base = PathBuf::from(base);
-                paths.push(base.join("Google\\Chrome\\Application\\chrome.exe"));
-                paths.push(base.join("Microsoft\\Edge\\Application\\msedge.exe"));
+        // Chrome first across all roots: Edge ships in ProgramFiles by
+        // default and would otherwise always win over a per-user Chrome.
+        let mut roots: Vec<PathBuf> = ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from)
+            .collect();
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            roots.push(PathBuf::from(home).join("AppData\\Local"));
+        }
+        for rel in [
+            "Google\\Chrome\\Application\\chrome.exe",
+            "Microsoft\\Edge\\Application\\msedge.exe",
+        ] {
+            for root in &roots {
+                paths.push(root.join(rel));
             }
         }
     }
