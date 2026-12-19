@@ -15,6 +15,12 @@
 //   device    - persistent device pool + registration
 //   sign      - request signing primitives
 
+// rustls 0.23.48+ deprecates the ring provider for lacking post-quantum
+// algorithms. Ring is a deliberate choice here (no PQ key share is offered
+// upstream either), so silence that one deprecation crate-wide instead of
+// touching byte-identical call sites.
+#![allow(deprecated)]
+
 pub mod config;
 pub mod core_log;
 pub mod crypto;

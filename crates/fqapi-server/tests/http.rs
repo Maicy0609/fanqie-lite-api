@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 /// provider has to be installed before the first client is constructed. The
 /// core does this lazily inside `HttpTransport`, but the test client is built
 /// independently and must not depend on that ordering.
+#[allow(deprecated)] // ring provider is deliberate; see fqapi-core lib.rs
 fn install_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
