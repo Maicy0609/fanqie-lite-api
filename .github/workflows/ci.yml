@@ -1,9 +1,14 @@
 name: ci
 
-# Five gates, each one a thing that has actually broken during development:
+# Six gates, each one a thing that has actually broken during development:
 #
 #   static    formatting and lints. The ported core is rustfmt-clean, so a diff
 #             here means someone edited it - which is worth a look on its own.
+#   audit     Cargo.lock against the RustSec advisory database. A known
+#             vulnerability fails the job; unmaintained/yanked warnings are
+#             reported but do not block (they need a maintainer decision, not
+#             a red build on an unrelated push). Runs weekly on a schedule
+#             too, because a new advisory can land without any push here.
 #   test      the full Rust suite, including the ported contract tests.
 #   contract  docs/API.md against the source, plus the reference client's tests.
 #             The document is hand-written; this is what stops it drifting.
@@ -38,6 +43,11 @@ on:
       - ".dockerignore"
   # Always available for a docs-only change: Actions -> ci -> Run workflow.
   workflow_dispatch:
+  # Weekly: only the audit job runs (the others are gated off below), so a
+  # newly published advisory against the pinned Cargo.lock surfaces even
+  # when nobody pushes.
+  schedule:
+    - cron: "17 3 * * 1"
 
 permissions:
   contents: read
@@ -51,6 +61,7 @@ env:
 
 jobs:
   static:
+    if: github.event_name != 'schedule'
     name: fmt + clippy
     runs-on: ubuntu-latest
     steps:
@@ -65,7 +76,23 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned: an audit-tool upgrade is a deliberate change, like the
+      # toolchain pin. --locked semantics: cargo audit reads the committed
+      # Cargo.lock as-is and never rewrites it.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit@0.23.0
+      # Default deny level: vulnerabilities fail the job. Warnings
+      # (unmaintained / yanked / unsound notices) are printed, not fatal.
+      - run: cargo audit
+
   test:
+    if: github.event_name != 'schedule'
     name: cargo test
     runs-on: ubuntu-latest
     steps:
@@ -77,6 +104,7 @@ jobs:
       - run: cargo test --workspace --locked
 
   contract:
+    if: github.event_name != 'schedule'
     name: api doc + client
     runs-on: ubuntu-latest
     steps:
@@ -93,6 +121,7 @@ jobs:
         run: python -m unittest -v
 
   e2e:
+    if: github.event_name != 'schedule'
     name: end-to-end
     runs-on: ubuntu-latest
     needs: test
@@ -110,6 +139,7 @@ jobs:
         run: python clients/python/e2e.py
 
   image:
+    if: github.event_name != 'schedule'
     name: container
     runs-on: ubuntu-latest
     steps:

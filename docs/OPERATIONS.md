@@ -139,7 +139,6 @@ tar xzf fqapi-backup-YYYY-MM-DD.tar.gz -C "$DATA_DIR"
 - **除登录外没有任何限速**：API、管理页的其余接口都没有。公网暴露时必须在反代层做。
 - **管理页没有 CSRF token**，目前靠 `SameSite=Strict` 缓解。
 - **token 没有作用域**：一把万能钥匙。只读/只写/管理的分离尚未实现。
-- **`cargo audit` 未接入 CI**（可手动跑）。
 
 ## 8. 可观测性
 

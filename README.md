@@ -248,7 +248,7 @@ crates/fqapi-server/   # HTTP 外壳（新增）
 clients/python/        # 参考客户端（纯标准库）+ e2e / live probe
 scripts/               # smoke、API 文档与上游基线检查、漂移监测
 deploy/                # docker-compose 示例
-.github/workflows/     # CI：fmt+clippy / test / 文档契约 / e2e / 镜像
+.github/workflows/     # CI：fmt+clippy / audit / test / 文档契约 / e2e / 镜像
 docs/
   API.md                 # 当前接口手册
   OPERATIONS.md          # 当前运维手册
@@ -302,8 +302,9 @@ python clients/python/e2e.py --binary target/debug/fqapi-server
 `--base-url http://127.0.0.1:18921 --token <token>` 会探测 75 条已实现文档路径是否
 返回 404，跳过 1 条已知未实现路径。
 
-CI（`.github/workflows/ci.yml`）跑五道门槛：fmt+clippy、cargo test、API 文档契约+
-上游基线+客户端单测、端到端、容器构建+冒烟。只改 Markdown/docs 不会自动触发，
+CI（`.github/workflows/ci.yml`）跑六道门槛：fmt+clippy、cargo audit（已知漏洞即红，
+警告不阻塞）、cargo test、API 文档契约+上游基线+客户端单测、端到端、容器构建+冒烟；
+audit 另有每周定时跑，只跑 audit 一道。只改 Markdown/docs 不会自动触发，
 需要时从 Actions 页面手动 `Run workflow`；本地提交仍应按 `docs/DEVELOPMENT.md` 跑门禁。
 
 ## 部署前必须知道

@@ -39,11 +39,17 @@
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo audit
 cargo test --workspace --locked
 python scripts/check_api_doc.py
 python scripts/check_upstream_blobs.py
 cd clients/python && python -m unittest
 ```
+
+`cargo audit` 读已提交的 `Cargo.lock` 对照 RustSec advisory 库：已知漏洞必须处理
+（升级依赖或在 `.cargo/audit.toml` 里逐条登记忽略理由），unmaintained/yanked 等警告
+不阻塞提交但应在提交说明里提及。CI 里 audit 工具版本钉死（升级需单独提交说明），
+且每周定时只跑 audit 一道，防新 advisory 在无人推送时悄悄命中锁定版本。
 
 涉及真二进制、HTTP 外壳、部署或发布时再加 e2e；涉及 Dockerfile/compose 时再跑容器
 构建与 smoke。CI 固定包含 e2e 与 image job，本地纯文档修正可说明未跑这两项的原因。
