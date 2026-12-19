@@ -119,8 +119,8 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
-| GET | `/api/v1/chapters/{item_id}` | — | `api_type` `book_id` | 单章正文。默认走 full 形状并解密；`api_type=batch` 走 batch，`api_type=novel` 走图文 DH，`book_id` 可帮助 full fallback |
-| GET | `/api/v1/chapters/batch` | `item_ids` | — | 批量正文，逗号分隔 |
+| GET | `/api/v1/chapters/{item_id}` | — | `api_type` `book_id` | 单章正文。默认走 full 形状并解密；`api_type=batch` 走 batch，`api_type=novel` 走图文 DH。2026-12-19 起默认正文面空 body/非零 code 时自动回退：带 `book_id` 走 chapters/full，否则走图文 DH |
+| GET | `/api/v1/chapters/batch` | `item_ids` | `book_id` | 批量正文，逗号分隔。2026-12-19 起 batch_full code=110 时，带 `book_id` 自动用 chapters/full 多章替代（形状映射回 batch），无 book_id 透传错误信封 |
 | GET | `/api/v1/chapters/full` | `book_id` `item_ids` | — | CM/DH 握手解密，单次最多 3000 章 |
 | GET | `/api/v1/chapters/{item_id}/novel` | — | — | 图文正文，另一组 DH |
 | GET | `/api/v1/chapters/{item_id}/toutiao` | — | — | 头条源正文 |

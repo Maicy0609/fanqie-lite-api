@@ -269,7 +269,7 @@ committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #5
 重新生成 baseline 需要维护者本地的 `11f463a9` 快照。日常验证只依赖仓库内的
 `scripts/upstream-baseline.json` 与 `scripts/check_upstream_blobs.py`，不需要上游检出。
 
-**当前判断标准**：完整门禁通过，84 个登记为 identical 的文件仍与基线一致，偏离、
+**当前判断标准**：完整门禁通过，82 个登记为 identical 的文件仍与基线一致，偏离、
 未搬运与本地独有文件均已分类。`tests/` 已包含本地独有的 gzip 签名输入测试，
 不能再要求整个 `tests/` 与上游逐字节一致。
 
@@ -354,11 +354,11 @@ done
 
 当前本地 `src/` 有 86 个文件：62 个 identical、20 个 deviates、4 个 local_only。
 `tests/` 有 25 个文件：16 个 identical、3 个 deviates、6 个 local_only；`testdata/` 6 个文件全部
-identical。identical 合计 84 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
+identical。identical 合计 82 个。上游 `rust/src` 共 87 个 `.rs` 文件，其中 5 个
 not_ported 文件未进入本地 `src/`。
 
 **这份一致性由 CI 强制。** `scripts/upstream-baseline.json` 按 blob 哈希钉住
-`11f463a9` 的 84 个一致文件，并登记 23 个偏离、5 个不搬、11 个本地独有
+`11f463a9` 的 82 个一致文件，并登记 25 个偏离、5 个不搬、11 个本地独有
 （`src/runtime/mod.rs`、`src/endpoints/account_write.rs`、`tests/account_write_contract.rs`、`tests/gzip_signature_input.rs`、`tests/series_batch_contract.rs`、`tests/paragraph_reviews_contract.rs`、`tests/book_series_comments_fallback.rs`、`tests/search_suggest_contract.rs`、`tests/sign_vectors.rs`、`src/endpoints/video/{cache_sweep,cenc_sample_entry}.rs`）；
 `scripts/check_upstream_blobs.py` 只凭工作树复核（不需要网络，也不需要上游检出），
 在 CI 的 `api doc + client` job 里与文档契约检查并列运行。它会在四种情况下失败：
@@ -424,7 +424,7 @@ Phase 0 时 47 个源文件逐字节一致；Phase 2 之后 `server.rs` 与 `dev
 `server.rs` 的既有偏离，第 10 批重打了 `endpoints/video.rs` 的 `apply_cenc_index`。
 当时偏离文件仍是八个；随后 metrics 与技术债清理新增
 `upstream/mod.rs`、`upstream/playback_routes.rs`、`endpoints/base.rs` 三个 deviates，
-当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，短剧播放对齐（2026-12-19）新增 `sign/v5.rs` 与 2 个播放测试 deviates，签名向量测试（2026-12-19）新增 `sign/abogus.rs`、`sign/gorgon.rs` 2 个 deviates（仅抽确定性入口）与 1 个 local_only，当前 identical 84 / deviates 23 / local_only 11。
+当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，短剧播放对齐（2026-12-19）新增 `sign/v5.rs` 与 2 个播放测试 deviates，签名向量测试（2026-12-19）新增 `sign/abogus.rs`、`sign/gorgon.rs` 2 个 deviates（仅抽确定性入口）与 1 个 local_only，当前 identical 82 / deviates 25 / local_only 11。
 ---
 
 ## 4. Phase 0 验证记录
@@ -734,7 +734,7 @@ registers it"；还原后检查恢复通过。注意 `register_all` 漏调 `shuq
 | 格式 | `cargo fmt --all -- --check` | 通过 |
 | 全量测试 | `CARGO_INCREMENTAL=0 cargo test --workspace` | **339 passed / 0 failed**（本轮前 312） |
 | 接口文档契约 | `python scripts/check_api_doc.py` | OK：67 条路径 / 54 个路由段 / 53 个注册 api |
-| 逐字节一致性 | §3.4 的 blob 脚本 | 84 个一致；差异只落在 §3.3（8 个）与 §3.4-B（V5 未搬） |
+| 逐字节一致性 | §3.4 的 blob 脚本 | 82 个一致；差异只落在 §3.3（8 个）与 §3.4-B（V5 未搬） |
 
 本轮只有一处测试需要改动：`config.rs` 的 `the_shipped_config_json_still_parses` 改写路径后
 在 CI 上读不到文件，随后被删除并改成 `fqapi-server` 的 `the_seeded_config_parses`

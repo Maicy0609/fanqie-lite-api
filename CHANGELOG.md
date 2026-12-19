@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **正文回退**（2026-12-19 上游默认正文面空 body / batch code=110）：单章自动回退 chapters/full（带 book_id）或图文 DH；batch 带 book_id 用 full/mget 替代并映射回 batch 形状。`endpoints/content.rs` 与快照测试成为登记偏离（identical 82 / deviates 25）。
+
 ### Added
 
 - **Cookie 个性化推荐扩到 channels / series-feed**：新增 `POST /api/v1/account/fanqie/recommend/channels` 与 `.../recommend/series-feed`（`cell_id` 必填），参数分别镜像 channel_tabs / series_feed handler、仅多 Cookie 头；2026-12-19 实测跨条件 Jaccard 0.026 / 0.067。文档路径 76→78。
