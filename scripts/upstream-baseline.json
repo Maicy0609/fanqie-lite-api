@@ -132,6 +132,7 @@
     "src/endpoints/video/cenc_sample_entry.rs",
     "src/runtime/mod.rs",
     "tests/account_write_contract.rs",
+    "tests/book_series_comments_fallback.rs",
     "tests/gzip_signature_input.rs",
     "tests/paragraph_reviews_contract.rs",
     "tests/search_suggest_contract.rs",

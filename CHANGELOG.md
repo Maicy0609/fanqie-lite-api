@@ -9,9 +9,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **API.md 文档契约批量补齐**（只改文档）：书评/剧评分页改记 cursor（offset 不生效）、点赞改记 liked/target_type/book_id（series_id 不生效）、videos/detail 占位符更正为 series_id、首页榜单目录链、detail/video_data 透传字段、tone_id 缺省差异、share 参数、timepoints req_type 与错误码、书旗 data.path 语义、series-feed 分页。
+
 ### Fixed
 
-- **段评正文回退**：上游 comment/list 整面返回 Code=110001（2026-12-19 实测，书评/剧评同病）时，段评正文路由自动回退 `GET /reading/ugc/idea/comment_list/v/`（book_id/item_id/para_index/item_version/count/offset/sort，沙箱实测 code=0 返回 `data.comments[]`）；回退响应透传，形状与 comment/list 不同，API.md 已注明。书评/剧评无已证回退路径，未做。
+- **段评正文回退**：上游 comment/list 整面返回 Code=110001（2026-12-19 实测，书评/剧评同病）时，段评正文路由自动回退 `GET /reading/ugc/idea/comment_list/v/`（book_id/item_id/para_index/item_version/count/offset/sort，沙箱实测 code=0 返回 `data.comments[]`）；回退响应透传，形状与 comment/list 不同，API.md 已注明。书评/剧评随后同日实测回退 `GET /reading/ugc/novel_comment/book/v/`（series_id 作 book_id 同样 code=0，`data.comment[]` 透传、offset 分页），已一并落地。
 
 ### Added
 

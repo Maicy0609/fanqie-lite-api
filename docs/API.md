@@ -73,9 +73,11 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 | GET | `/api/v1/recommend/homepage` | — | `tab_type`(2) `tab_index` `last_tab_index` `offset` `session_id` `client_template` | 首页推荐流。`tab_index` 必须跟着 `tab_type` 走，写死 0 会拿到错误的区块 |
 | GET | `/api/v1/recommend` | — | 同上 | `homepage` 的别名 |
 | GET | `/api/v1/recommend/channels` | — | `tab_type`(16) `last_tab_type`(-1) | 频道表，`data.tab_item[]` 逐条下发 |
-| GET | `/api/v1/recommend/series-feed` | `cell_id` | `tab_type`(16) `offset` `session_id` `client_req_type`(2) `client_template`(2) `unlimited_selector_change_type`(2) `screen_width_px`(1281) `cell_name` `cell_sub_id` `selected_items` `sub_selected_items` `filter_ids` | 短剧 feed。`cell_id` 来自首页响应 |
+| GET | `/api/v1/recommend/series-feed` | `cell_id` | `tab_type`(16) `offset` `session_id` `client_req_type`(2) `client_template`(2) `unlimited_selector_change_type`(2) `screen_width_px`(1281) `cell_name` `cell_sub_id` `selected_items` `sub_selected_items` `filter_ids` | 短剧 feed。`cell_id` 来自首页响应。分页靠 `offset` + 首页响应下发的 `session_id` 一起传（只加 offset 不带 session 会拿到新一轮推荐而非下一页）；首屏 `unlimited_selector_change_type=2`，翻页官方传 `1` |
 | GET | `/api/v1/recommend/ugc-stories` | — | `offset` `session_id` | 官方短篇故事 feed（`tab_type_new=8`）。`offset` 必须是非负整数，写错直接 400 |
 | GET | `/api/v1/series/{series_id}/related` | `series_id` | — | 相关短剧 |
+
+榜单目录链：先打 `recommend/homepage`，在响应 cell 中找榜单卡片，取其 `cell_id_str` 作 `/rank/{rank_id}` 的 `rank_id`，分类目录在卡片 `rank_with_category_data.rank_algo_list[]` / `sub_info_list[]`；没有独立榜单目录接口，跳过首页直接猜 rank_id 只会拿到零条目。
 
 ## 搜索与分类
 
@@ -105,12 +107,12 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 | GET | `/api/v1/books/{book_id}/directory/novel` | — | — | 图文目录（另一上游） |
 | GET | `/api/v1/books/{book_id}/directory/fanqie` | — | — | `fanqienovel.com` 的目录 |
 | GET | `/api/v1/books/{book_id}/chapters/summary` | `item_ids` | — | 本章说。**章节 id 走 query 的 `item_ids`，不在路径里** |
-| GET | `/api/v1/books/{book_id}/reviews` | — | `count` `offset` `fold_type` | 书评 |
+| GET | `/api/v1/books/{book_id}/reviews` | — | `count`(20) `cursor` `sort`(1) `fold_type`(1) `offset` | 书评。comment/list 正常时分页靠 `cursor`；Code=110001 时自动回退 ugc novel_comment/book（2026-12-19 实测 code=0，`data.comment[]` 透传、分页靠 `offset`/`next_offset`） |
 | GET | `/api/v1/books/{book_id}/comments` | — | `count` `offset` | 段评聚合（legacy） |
 | GET | `/api/v1/books/{book_id}/related` | — | — | 相关推荐 |
 | GET | `/api/v1/books/{book_id}/tones` | — | — | 音色列表 |
 | GET | `/api/v1/books/{book_id}/video-match` | — | — | 阅读器「小说改编短剧」入口：本作是否已有短剧。需要设备签名，走 `reader/video/timepoint` |
-| GET | `/api/v1/books/{book_id}/share` | — | — | 分享信息 |
+| GET | `/api/v1/books/{book_id}/share` | — | `mode`(both) | 分享信息。`mode=share`/`both` 返回分享信息，`mode=excerpt` 返回摘录列表，其余值返回 `{excerpts:null, share_info:null}` 不打上游 |
 | GET | `/api/v1/novels/{post_id}` | — | — | 帖子 / 长书评详情 |
 
 ## 正文
@@ -127,7 +129,7 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 | GET | `/api/v1/chapters/{item_id}/paragraphs/{n}/short-reviews` | — | 同上 | 与上一行同义（历史兼容） |
 | GET | `/api/v1/chapters/{item_id}/paragraphs/{para_id}/comments` | `book_id` `item_version` | `count`(20) `cursor` `offset`(0) `sort`(1) | **段评正文**。`para_id` 是正文 HTML `<p idx="N">` 的段落 ID（非序号），先用计数 map 看哪段有评论；`item_version` 取目录 `item_data_list[i].version`。分页靠 `cursor`（响应 `common_list_info.cursor`），2026-12-13 真实验证。2026-12-19 起 comment/list 整面 Code=110001 时自动回退 `GET /reading/ugc/idea/comment_list/v/`（分页靠 `offset`，响应形状为 `data.comments[]` 透传，与 comment/list 的 `data.data_list[]` 不同，客户端需兼容两种形状） |
 | GET | `/api/v1/chapters/{item_id}/timeline` | — | `genre`(4) `tone_id`(99) | 听书字幕时间轴。历史实测表明默认 `genre=4, tone_id=99` 可能稳定返回 `1301008 no available speech text`；调用方应显式传 `genre=1` 或 `0` 与有效 `tone_id`，并把 `1301008` 视为“无字幕”而非传输失败 |
-| GET | `/api/v1/chapters/{item_id}/timepoints` | `book_id` | `tone_id` `req_type`(3) | 听书与正文的同步映射：音频毫秒 → 段落/字符偏移 |
+| GET | `/api/v1/chapters/{item_id}/timepoints` | `book_id` | `tone_id` `req_type`(3) | 听书与正文的同步映射：音频毫秒 → 段落/字符偏移。`req_type`：1=TTS、2=真人讲书、3=段落对齐音频（默认，唯一稳定带偏移）、4=段落对齐文本（偏移全零）、5=本地书 TTS；错误码 `101049` 表示该书无 TTS 产品、`101002` 表示无讲书数据，都不是传输失败。`tone_id` 缺省 `0`，真实音色 id 取 `/books/{book_id}/tones` |
 
 正文有多条解密链。单章接口在特定失败且能确定 `book_id` 时会回落到 `chapters/full`，
 图文正文走 `chapters/{id}/novel` 的另一组 DH；不是所有失败都会自动跨链重试。
@@ -138,16 +140,16 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
 | GET | `/api/v1/videos/{video_id}` | — | `mode` `transcode` | 播放源。`mode=stream` 返回 `{video_url, key_hex, variants[]}`；`transcode=1` 表示调用方自带 bytevc2 转码器，服务端放宽编码门禁返回 bytevc2 源，不传则保持严格门禁（bytevc2 档位被拒） |
-| GET | `/api/v1/videos/{video_id}/detail` | — | — | 剧集详情 |
+| GET | `/api/v1/videos/{series_id}/detail` | — | `video_id_type`(1) `source`(5) `video_platform` | 剧集详情。**路径占位符实为 `series_id` 不是单集 vid**（传 vid 返回 code=101000）；与 `/series/{series_id}` 同一上游。响应透传上游：`data.video_data` 为剧集主体，另有 `video_relate_book`/`comment_cnt` 等字段（batch 列表级没有这两项）。`video_platform` 不传则不下发，勿写死 |
 | GET | `/api/v1/videos/{video_id}/danmaku` | `series_id` | `start_offset_time` `playlet_item_duration` `cursor` | 弹幕。`vid` 作 `group_id`，`series_id` 作 `book_id`；`playlet_item_duration` 单位是秒 |
 | POST | `/api/v1/videos/{video_id}/danmaku/add` | `text` `series_id` | — | 发弹幕（写，需令牌） |
 | GET | `/api/v1/series/{series_id}` | — | — | 剧集详情（series 形式，与 `videos/{id}/detail` 同一上游） |
 | GET | `/api/v1/series/batch` | `series_ids` | `video_id_type`(1) `source`(5) `video_platform` | 批量剧集详情（列表级）。`series_ids` 逗号分隔、去重、最多 5 个数字 id，超过返回 400；转发官方 `POST /novel/player/multi_video_detail/v1/`（body 为 `series_id` 逗号字符串 + 同单条的 `biz_param`，2026-12-13 真实验证 code=0）。响应 `data.<series_id>.video_data` 与单条同构、每项只有 `video_data`，无 `video_relate_book`/`comment_cnt`，播放页/详情页仍走单条 |
-| GET | `/api/v1/series/{series_id}/comments` | — | `count` `offset` | 剧评 |
+| GET | `/api/v1/series/{series_id}/comments` | — | `count`(10) `cursor` `sort`(1) `tag` `insert_comment_ids` `offset` | 剧评。comment/list 正常时分页靠 `cursor`；Code=110001 时自动回退 ugc novel_comment/book（series_id 作 book_id，2026-12-19 实测 code=0，`data.comment[]` 透传、offset 分页） |
 | POST | `/api/v1/series/{series_id}/comments/add` | `text` | — | 发剧评（写，需令牌） |
 | GET | `/api/v1/series/{series_id}/comments/{comment_id}/replies` | — | — | 回复列表 |
 | GET | `/api/v1/series/{series_id}/hot-comments` | — | `vid` | 热评与右栏计数 |
-| GET | `/api/v1/series/{series_id}/share` | — | — | 分享 |
+| GET | `/api/v1/series/{series_id}/share` | — | `album_id` `current_chapter_id` `first_chapter_id` `share_timestamp` `entrance` `video_type` | 分享（share_type=7）。可选参数仅在传了非空值时下发上游；缺省不带剧集上下文 |
 
 `variants[]` 是服务端排序后的清晰度列表，空数组表示单流（客户端应隐藏清晰度入口）。
 默认编码门会拒绝 `bytevc2`；只有调用方传 `transcode=1` 声明自带转码器时，列表和
@@ -163,7 +165,7 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 | 方法 | 路径 | 必填 | 常用可选 | 说明 |
 |---|---|---|---|---|
 | GET | `/api/v1/comments/{comment_id}/replies` | `group_id` `book_id` | `count` `comment_source` `comment_type` `group_type` `server_channel` `item_id` `item_version` `para_index` | 回复列表。`group_id` / `book_id` 用于定位评论容器；上游按 `comment_source` / `comment_type` / `group_type`（可选 `server_channel`）四元组切分评论命名空间，默认 501 / 2 / 1，`server_channel` 未传或不是整数时不发送；四元组错一个不报错但 `reply_list` 为空；`count` 默认 20，范围 1–50 |
-| POST | `/api/v1/comments/{comment_id}/digg` | — | `series_id` | 点赞（写，需令牌） |
+| POST | `/api/v1/comments/{comment_id}/digg` | — | `liked` `target_type`(1) `book_id` | 点赞/取消（写，需令牌）。`liked=false` 为取消，其余（含不传）为点赞；`target_type`：1=评论、2=回复、5=短剧评论（短剧该用哪个未取证，调用方自定）；`book_id` 非空才下发。**`series_id` 不生效**（handler 不读，旧文档误记） |
 | POST | `/api/v1/comments/{comment_id}/reply` | `text` `series_id` `reply_to_comment_id` | `reply_to_reply_id` `reply_to_user_id` | 回复（写，需令牌） |
 | GET | `/api/v1/comments/short-url` | `target` | — | 分享短链解析 |
 
@@ -185,7 +187,7 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 |---|---|---|---|---|
 | GET | `/api/v1/audio/books/{book_id}` | — | — | 有声书详情 |
 | GET | `/api/v1/audio/books/{book_id}/chapters/{chapter_id}` | — | — | 章节播放信息 |
-| GET | `/api/v1/audio/play` | `item_ids` `book_id` | `tone_id` | 播放源 |
+| GET | `/api/v1/audio/play` | `item_ids` `book_id` | `tone_id`(0) | 播放源。`tone_id` 是音色 id，取 `/books/{book_id}/tones` 列表；缺省 0 为默认音色。timeline/wkcontent 的 `tone_id` 缺省 99 与此处不同，勿混用 |
 | GET | `/api/v1/audio/wkcontent/{item_ids}` | — | `genre` `tone_id` | 文稿 |
 
 ## 作者与榜单
@@ -219,7 +221,7 @@ sidecar，`/src` 服务时按 `Range` 在内存解密；clear 文件按原字节
 
 `book_id` / `chapter_id` 的别名与内部地址等价：`url` 可以是 `/sqbook/34078`、
 `/sqtoc/34078` 或 `/sqch/<bookId>/<chapterId>`，也可以是带 `?bookId=` 的链接。
-付费章节不做拦截，`utype` 保持 `pre_vip`。
+付费章节不做拦截，`utype` 保持 `pre_vip`。响应 `data.path` 标明实际命中链路：目录为 `h5`（全量页）或 `index`（chapterinfo 递推），正文为 `cdn`（免签 CDN）或 `chapterinfo`（加密口）；客户端可据此判断完整性（如 VIP 标记只在 h5 目录保留），不要把 `path` 当资源路径使用。
 
 ## 账号采集（默认不对外推荐）
 

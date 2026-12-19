@@ -27,6 +27,52 @@ const COMMENT_DIGG_PATH: &str = "/reading/ugc/novel_comment/digg/v";
 const BOOK_COMMENTS_LEGACY_HOST: &str = "https://api3-normal-sinfonlineb.fqnovel.com";
 const BOOK_COMMENTS_LEGACY_PATH: &str = "/reading/ugc/novel_comment/book/v/";
 
+/// comment/list 错误信封判定（大写 Code / 小写 code 非零或请求失败）。
+fn comment_list_failed(primary: &ApiResult<Value>) -> bool {
+    match primary {
+        Ok(v) => {
+            v.get("Code").and_then(Value::as_i64).unwrap_or(0) != 0
+                || v.get("code").and_then(Value::as_i64).unwrap_or(0) != 0
+        }
+        Err(_) => true,
+    }
+}
+
+/// 书评/剧评回退（2026-12-19 实测）：comment/list 整面 110001 时
+/// 回退 ugc novel_comment/book（series_id 作 book_id 同样通），
+/// 返回 data.comment[]，分页靠 offset。
+async fn legacy_book_comments(
+    ctx: &Ctx,
+    book_id: &str,
+    count: &str,
+    offset: &str,
+) -> ApiResult<Value> {
+    let query: Vec<(String, String)> = vec![
+        ("app_name".to_string(), "novelapp".to_string()),
+        ("channel".to_string(), "0".to_string()),
+        ("book_id".to_string(), book_id.to_string()),
+        ("device_type".to_string(), "Honor10".to_string()),
+        ("aid".to_string(), "1967".to_string()),
+        ("version_name".to_string(), "5.1.5.32".to_string()),
+        ("count".to_string(), count.to_string()),
+        ("os_version".to_string(), "9.3.5".to_string()),
+        ("device_platform".to_string(), "android".to_string()),
+        ("version_code".to_string(), "515".to_string()),
+        ("device_id".to_string(), "{device_id}".to_string()),
+        ("offset".to_string(), offset.to_string()),
+    ];
+    Upstream::new(ctx.up.clone())
+        .json(&UpstreamRequestSpec {
+            mode: UpstreamMode::DeviceSigned,
+            host: BOOK_COMMENTS_LEGACY_HOST.to_string(),
+            path: BOOK_COMMENTS_LEGACY_PATH.to_string(),
+            params: query,
+            headers: dragon_read_headers(),
+            ..Default::default()
+        })
+        .await
+}
+
 /// Go's url.PathEscape (encodePathSegment): the unreserved set plus the
 /// reserved bytes 0x24 0x26 0x2B 0x3A 0x3D 0x40 (dollar, ampersand, plus,
 /// colon, equals, at) are left verbatim; slash, semicolon, comma, question
@@ -263,7 +309,8 @@ fn handle_book_reviews<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, Ap
             cursor: params.get_str("cursor"),
         })?;
 
-        Upstream::new(ctx.up.clone())
+        let count = int_default(&params.get_str("count"), 20).clamp(1, 50);
+        let primary = Upstream::new(ctx.up.clone())
             .json(&UpstreamRequestSpec {
                 mode: UpstreamMode::DeviceSigned,
                 method: Some("POST".to_string()),
@@ -274,7 +321,17 @@ fn handle_book_reviews<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, Ap
                 headers: dragon_read_json_headers(),
                 ..Default::default()
             })
-            .await
+            .await;
+        if !comment_list_failed(&primary) {
+            return primary;
+        }
+        legacy_book_comments(
+            ctx,
+            &group_id,
+            &count.to_string(),
+            &int_default(&params.get_str("offset"), 0).max(0).to_string(),
+        )
+        .await
     })
 }
 
@@ -309,7 +366,8 @@ fn handle_playlet_comments<'a>(
             insert_ids: split_csv(&params.get_str("insert_comment_ids")),
         })?;
 
-        Upstream::new(ctx.up.clone())
+        let count = int_default(&params.get_str("count"), 10).clamp(1, 50);
+        let primary = Upstream::new(ctx.up.clone())
             .json(&UpstreamRequestSpec {
                 mode: UpstreamMode::DeviceSigned,
                 method: Some("POST".to_string()),
@@ -320,7 +378,17 @@ fn handle_playlet_comments<'a>(
                 headers: dragon_read_json_headers(),
                 ..Default::default()
             })
-            .await
+            .await;
+        if !comment_list_failed(&primary) {
+            return primary;
+        }
+        legacy_book_comments(
+            ctx,
+            &series_id,
+            &count.to_string(),
+            &int_default(&params.get_str("offset"), 0).max(0).to_string(),
+        )
+        .await
     })
 }
 
@@ -743,32 +811,7 @@ fn handle_book_comments_legacy<'a>(
         }
         let count = default_val(&params.get_str("count"), "10");
         let offset = default_val(&params.get_str("offset"), "0");
-
-        let query: Vec<(String, String)> = vec![
-            ("app_name".to_string(), "novelapp".to_string()),
-            ("channel".to_string(), "0".to_string()),
-            ("book_id".to_string(), book_id),
-            ("device_type".to_string(), "Honor10".to_string()),
-            ("aid".to_string(), "1967".to_string()),
-            ("version_name".to_string(), "5.1.5.32".to_string()),
-            ("count".to_string(), count),
-            ("os_version".to_string(), "9.3.5".to_string()),
-            ("device_platform".to_string(), "android".to_string()),
-            ("version_code".to_string(), "515".to_string()),
-            ("device_id".to_string(), "{device_id}".to_string()),
-            ("offset".to_string(), offset),
-        ];
-
-        Upstream::new(ctx.up.clone())
-            .json(&UpstreamRequestSpec {
-                mode: UpstreamMode::DeviceSigned,
-                host: BOOK_COMMENTS_LEGACY_HOST.to_string(),
-                path: BOOK_COMMENTS_LEGACY_PATH.to_string(),
-                params: query,
-                headers: dragon_read_headers(),
-                ..Default::default()
-            })
-            .await
+        legacy_book_comments(ctx, &book_id, &count, &offset).await
     })
 }
 
@@ -1029,13 +1072,7 @@ fn handle_paragraph_reviews<'a>(
             })
             .await;
         // comment/list 整面 110001（大写 Code 错误信封）时回退 ugc。
-        let failed = match &primary {
-            Ok(v) => {
-                v.get("Code").and_then(Value::as_i64).unwrap_or(0) != 0
-                    || v.get("code").and_then(Value::as_i64).unwrap_or(0) != 0
-            }
-            Err(_) => true,
-        };
+        let failed = comment_list_failed(&primary);
         if !failed {
             return primary;
         }
