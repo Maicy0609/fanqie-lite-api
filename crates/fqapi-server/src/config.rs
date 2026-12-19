@@ -12,6 +12,13 @@ pub const USAGE: &str = "\
 fqapi-server - HTTP front end for fqapi_core
 
 Usage: fqapi-server [options]
+       fqapi-server login [--data-dir <path>] [--browser <path>]
+                          [--timeout-secs <n>] [--renew]
+         Open a dedicated Chrome/Edge window (isolated profile under the
+         data dir) at fanqienovel.com, wait for login (QR scan works in
+         the web page), then store the cookie encrypted as cookie.enc.
+         --renew relaunches the kept profile headless to refresh it.
+         FQ_BROWSER overrides browser discovery.
 
 Options:
   --data-dir <path>        Runtime data directory (default ./data)
