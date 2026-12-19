@@ -19,7 +19,9 @@ use common::{
 };
 use fqapi_core::dispatch::{dispatch, Request};
 use fqapi_core::endpoints::Server;
-use fqapi_core::upstream::reset_playback_route_state_for_tests;
+use fqapi_core::upstream::{
+    reset_playback_route_state_for_tests, use_deterministic_playback_clock_for_tests,
+};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -35,6 +37,11 @@ static ROUTES: Mutex<()> = Mutex::new(());
 
 fn exclusive() -> MutexGuard<'static, ()> {
     let guard = ROUTES.lock().unwrap_or_else(|error| error.into_inner());
+    // Cooldowns run on a deterministic clock (one millisecond per read), so
+    // a scenario's second request always lands inside the same cooldown
+    // window no matter how loaded the host is. Failure ordering is kept:
+    // later failures still get later timestamps.
+    use_deterministic_playback_clock_for_tests();
     reset_playback_route_state_for_tests();
     guard
 }

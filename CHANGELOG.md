@@ -9,6 +9,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- **CI 新增 cargo audit 门禁**：`Cargo.lock` 对照 RustSec advisory 库，已知漏洞即红，
+  unmaintained/yanked 警告只报告不阻塞；工具版本钉死，每周定时复查。首跑抓到
+  11 个已知漏洞（rustls / rustls-webpki / serde_json / url / webpki-roots 等），
+  已在同 semver 内补丁升级锁定版本清零，未升大版本。
+- **a_bogus / legacy x-gorgon 签名向量测试**：a_bogus 确认仍在用（`books/{id}` 目录详情）；两签名各抽确定性入口，新增 `tests/sign_vectors.rs`（SM3/RC4 标准向量 + 组合输出快照，来源与自证强度见文件头）。`sign/abogus.rs`、`sign/gorgon.rs` 成为登记偏离（identical 84 / deviates 23 / local_only 10）。
+
+### Fixed
+
+- **`tests/playback_recovery.rs` 两个负载敏感 flaky 用例**（`a_second_all_empty_request_cannot_rotate_again_inside_the_cooldown`、`all_cooling_doors_are_probed_until_the_last_one_recovers`）：播放门时钟新增测试专用确定性模式（每读一次前进 1ms，生产永不启用），冷却窗口不再随宿主机真实耗时过期，失败先后顺序保留。该测试文件已是登记偏离，计数不变（identical 84 / deviates 23 / local_only 10）。
+
 ## [0.4.0] - 2026-12-19
 
 ### Security
@@ -21,7 +33,6 @@
 
 ### Added
 
-- **a_bogus / legacy x-gorgon 签名向量测试**：a_bogus 确认仍在用（`books/{id}` 目录详情）；两签名各抽确定性入口，新增 `tests/sign_vectors.rs`（SM3/RC4 标准向量 + 组合输出快照，来源与自证强度见文件头）。`sign/abogus.rs`、`sign/gorgon.rs` 成为登记偏离（identical 87 / deviates 20 / local_only 10），测试基线 472 passed。
 - **实验性账号写 + Cookie 个性化推荐（默认关闭）**：`--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 开启后新增 6 条账号域路由——书架 add/delete/update（分组）、进度同步、评论发表（四元组须显式给出，无猜测默认值）、个性化首页推荐（只读，参数与 homepage 一致仅多 Cookie 头）。关时 403，`--no-account-routes` 一并关闭，`--anonymous-read` 绝不放行；参数本地严格校验超界 400 不透传，写操作本地限速防批量/高频。书架 add/delete 与进度同步已于 2026-12-19 真实账号最小验证并恢复原样（正确 CSRF 头 `x-tt-passport-csrf-token`、delete 须带 aid/version query、进度 `read_progress`/`genre_type` 透传）；个性化推荐多轮对照证实信号强（无 Cookie 轮间 Jaccard 1.000、带 Cookie 跨条件 0.000–0.022）；分组移动与评论发表未真实验证。详见 `docs/ACCOUNT-WRITE-API.md`。文档路径 76 条，dispatch/endpoints-mod 等成为登记偏离（identical 89 / deviates 18 / local_only 9）。
 - **段评正文 `GET /api/v1/chapters/{item_id}/paragraphs/{para_id}/comments`**：直查官方 comment/list（group_type=15、comment_source=2、comment_type=1、server_channel=38、para_index=段落 ID），必填 `book_id`/`item_version`，分页靠 `cursor`；2026-12-13 真实验证（para 13 total=34 与 idea 计数 map 一致）。旧 `paragraphs/{n}/reviews|short-reviews` 仍回计数 map，API.md 已改对真实语义。comments.rs 由此成为登记偏离。
 - **搜索联想 `GET /api/v1/search/suggest?q=`**：冻结基线只有路由名无 handler，2026-12-13 候选试探命中上游 `GET /reading/bookapi/search/suggest/v?q=`（`predict/v` 两参数名均 500、`suggest/v?keyword=` 回 100103），现已实现，未实现路径只剩 articles。search.rs 由此成为登记偏离。
@@ -29,12 +40,6 @@
 - **批量剧集详情 `GET /api/v1/series/batch`**：`series_ids` 逗号分隔、去重、最多 5 个，转发官方 `POST /novel/player/multi_video_detail/v1/`（body `series_id` 逗号字符串 + `biz_param`，2026-12-13 真实上游验证 code=0，响应每项只有列表级 `video_data`）。`batch` 成为保留段，不再被当作 series_id 落到单条详情；router 由此成为登记偏离（identical 96 / deviates 11）。
 - **插件协议阶段 0–1**：登记上游公开 Rust plugin host 的来源与借鉴边界，采用 v2 契约 + v1 字段映射的混合路线；新增 `GET /api/v1/capabilities` 机器可读能力清单与 14 类 signed 路由映射契约测试。插件运行时（阶段 2–5）留待上游生态，见 `docs/PLUGIN-PROTOCOL.md`。
 
-### Added
-
-- **CI 新增 cargo audit 门禁**：`Cargo.lock` 对照 RustSec advisory 库，已知漏洞即红，
-  unmaintained/yanked 警告只报告不阻塞；工具版本钉死，每周定时复查。首跑抓到
-  11 个已知漏洞（rustls / rustls-webpki / serde_json / url / webpki-roots 等），
-  已在同 semver 内补丁升级锁定版本清零，未升大版本。
 
 ### Documentation
 
@@ -139,8 +144,9 @@
   `a_second_all_empty_request_cannot_rotate_again_inside_the_cooldown` 与
   `all_cooling_doors_are_probed_until_the_last_one_recovers` 依赖「第二轮请求落在门的
   5 秒冷却窗口内」。高负载时两轮之间的间隔可能超过 5 秒，门已恢复，断言随之失败。
-  该测试文件与上游 `11f463a9` 逐字节一致，所以**不改测试**；遇到时先单独重跑确认。
+  该测试文件当时与上游 `11f463a9` 逐字节一致，所以**不改测试**；遇到时先单独重跑确认。
   已实测：同一份代码在空闲时连续 3 次全过，在刚跑完全量测试时偶发失败。
+  （2026-12-19 已修复：确定性测试时钟，见 Unreleased Fixed。）
 
 ## [0.2.0] - 2026-11-22
 

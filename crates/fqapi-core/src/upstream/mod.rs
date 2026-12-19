@@ -15,6 +15,14 @@ pub(crate) mod playback_trace;
 pub fn reset_playback_route_state_for_tests() {
     playback_routes::reset_state_for_tests();
 }
+
+/// Test seam: switches the playback door clock to a deterministic one that
+/// advances one millisecond per read, so cooldown scenarios do not depend on
+/// host load. Production never calls it.
+#[doc(hidden)]
+pub fn use_deterministic_playback_clock_for_tests() {
+    playback_routes::use_deterministic_clock_for_tests();
+}
 pub mod shuqi;
 
 pub use client::{ClientError, PinnedDevice, UpstreamClient, UpstreamRequest};

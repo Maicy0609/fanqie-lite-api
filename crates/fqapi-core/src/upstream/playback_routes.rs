@@ -12,6 +12,7 @@
 //! `now_ms`; nothing reads a wall clock.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -255,9 +256,34 @@ fn process_start() -> Instant {
     *START.get_or_init(Instant::now)
 }
 
+/// Base value of the deterministic test clock; far enough from zero that a
+/// default `blocked_until_ms` of 0 always reads as "not parked".
+const TEST_CLOCK_BASE_MS: u64 = 1_000_000;
+/// Deterministic clock for integration tests, `u64::MAX` while disabled.
+///
+/// When enabled, every read advances the clock by exactly one millisecond.
+/// That preserves the failure ordering the cooling-door plan sorts by, while
+/// making cooldown expiry independent of how long the host actually takes
+/// between two requests - the load sensitivity that made the recovery
+/// scenarios flaky. Production never enables it.
+static TEST_CLOCK_MS: AtomicU64 = AtomicU64::new(u64::MAX);
+
 /// Monotonic milliseconds since this process started; never a wall clock.
 pub(crate) fn now_ms() -> u64 {
+    let test_now = TEST_CLOCK_MS.load(Ordering::SeqCst);
+    if test_now != u64::MAX {
+        return TEST_CLOCK_MS.fetch_add(1, Ordering::SeqCst);
+    }
     process_start().elapsed().as_millis() as u64
+}
+
+/// Switches [`now_ms`] to the deterministic test clock.
+///
+/// Exposed for integration tests; production never calls it, so the shipped
+/// behaviour stays on the real monotonic clock.
+#[doc(hidden)]
+pub fn use_deterministic_clock_for_tests() {
+    TEST_CLOCK_MS.store(TEST_CLOCK_BASE_MS, Ordering::SeqCst);
 }
 
 /// Runs `f` against the shared state.
@@ -273,6 +299,11 @@ pub(crate) fn with_state<R>(f: impl FnOnce(&mut PlaybackRouteState) -> R) -> R {
 #[doc(hidden)]
 pub fn reset_state_for_tests() {
     with_state(|state| *state = PlaybackRouteState::default());
+    // Re-base the deterministic clock too, so each scenario starts from the
+    // same timestamps regardless of how many reads the previous one made.
+    if TEST_CLOCK_MS.load(Ordering::SeqCst) != u64::MAX {
+        TEST_CLOCK_MS.store(TEST_CLOCK_BASE_MS, Ordering::SeqCst);
+    }
 }
 
 /// One playback door's current state, as `/metrics` reports it.
