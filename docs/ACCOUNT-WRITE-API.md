@@ -79,7 +79,7 @@ mcp-server-fanqie 用 `x-tt-passport-csrf-token`，值都取 Cookie 里的
 | `POST /api/v1/account/fanqie/shelf/delete` | 网站侧 bookshelf/delete | 同上；须带 aid/version query（实测不带为 PARAM_INVALID） |
 | `POST /api/v1/account/fanqie/shelf/update` | 网站侧 bookshelf/update | `group_name` 必填（实测只带 group_id 无效），`group_id` 可选同带；2026-12-19 真实验证移组并恢复（新建的空测试分组实体留在账号上） |
 | `POST /api/v1/account/fanqie/progress/update` | 网站侧 update_progress | `read_timestamp` 服务端生成当前秒 |
-| `POST /api/v1/account/fanqie/comments/add` | App 侧 comment/add/v1（设备签名 + Cookie） | 静态证据只有短剧评论 commit_source=12、弹幕 1500、回复 13；**书评/章评四元组无配方证据**，故 `group_type`/`data_type`/`commit_source` 须调用方显式给出，不设猜测默认值 |
+| `POST /api/v1/account/fanqie/comments/add` | App 侧 comment/add/v1（设备签名 + Cookie） | 段评形状（`para_index`+`para_content`）默认四元组 group_type=15/data_type=1/comment_type=0/commit_source=2（配方来源 MoYiC6/fanqie-desktop comment_add，2026-12-19 真实账号发送验证 code=0；须真实 device/iid，iid=0 回 103001）；非段评形状四元组仍须调用方显式给出 |
 | `POST /api/v1/account/fanqie/recommend` | App 侧 bookmall/tab/v（只读） | 参数与现有 homepage handler 完全一致（reading724 参数袋 + 首页字段），仅多 Cookie 头这一个变量；放账号域而非给公开 homepage 加可选 cookie，保持「带 cookie 的路由都在 /account/*、永远要 token、可整族关闭」的隔离原则 |
 | `POST /api/v1/account/fanqie/recommend/channels` | App 侧 bookmall/tab/v（只读） | 参数与 channel_tabs handler 一致，仅多 Cookie 头；2026-12-19 实测跨条件 Jaccard 0.026 |
 | `POST /api/v1/account/fanqie/recommend/series-feed` | App 侧 bookmall/cell/change/v（只读） | 参数与 series_feed handler 一致，仅多 Cookie 头，`cell_id` 必填；2026-12-19 实测同 cell 跨条件 Jaccard 0.067 |

@@ -78,6 +78,8 @@ struct AccountWriteRequest {
     tab_index: Option<u32>,
     offset: Option<u32>,
     cell_id: Option<String>,
+    para_index: Option<u64>,
+    para_content: Option<String>,
 }
 
 fn response(status: u16, payload: Value) -> Response {
@@ -263,10 +265,11 @@ fn build_call(
             })
         }
         Action::CommentAdd => {
-            // Book/chapter comment commit_source has no recipe evidence in
-            // our material (only playlet=12/danmaku=1500/reply=13). The
-            // caller must supply the enum tuple explicitly; we never guess
-            // defaults for a write that posts under the user's account.
+            // Paragraph comment tuple (group_type=15, data_type=1,
+            // comment_type=0, commit_source=2) from MoYiC6/fanqie-desktop
+            // comment_add (complete implementation, 2026-12-17), cited as
+            // recipe source; implementation written independently.
+            // Non-paragraph shapes still require explicit tuple.
             let id = book_id()?;
             let text = input
                 .text
@@ -277,15 +280,19 @@ fn build_call(
             if text.chars().count() > 500 {
                 return Err(failure(400, "text 过长"));
             }
+            let is_para = input.para_index.is_some();
             let group_type = input
                 .group_type
-                .ok_or_else(|| failure(400, "缺少 group_type（枚举无配方证据，须调用方显式给）"))?;
+                .or(if is_para { Some(15) } else { None })
+                .ok_or_else(|| failure(400, "缺少 group_type（非段评形状须调用方显式给）"))?;
             let data_type = input
                 .data_type
-                .ok_or_else(|| failure(400, "缺少 data_type（枚举无配方证据，须调用方显式给）"))?;
-            let commit_source = input.commit_source.ok_or_else(|| {
-                failure(400, "缺少 commit_source（枚举无配方证据，须调用方显式给）")
-            })?;
+                .or(if is_para { Some(1) } else { None })
+                .ok_or_else(|| failure(400, "缺少 data_type（非段评形状须调用方显式给）"))?;
+            let commit_source = input
+                .commit_source
+                .or(if is_para { Some(2) } else { None })
+                .ok_or_else(|| failure(400, "缺少 commit_source（非段评形状须调用方显式给）"))?;
             let comment_type = input.comment_type.unwrap_or(0);
             // Official enum magnitudes in our evidence: group_type 1/15,
             // data_type 1, comment_type 0..=2, commit_source 12/13 and
@@ -302,8 +309,29 @@ fn build_call(
                 Some(v) => numeric(Some(v)).ok_or_else(|| failure(400, "item_id 必须是数字 id"))?,
                 None => id,
             };
+            let business_param = if let Some(para) = input.para_index {
+                if para > 100_000 {
+                    return Err(failure(400, "para_index 超出允许范围"));
+                }
+                let content = input
+                    .para_content
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|c| !c.is_empty())
+                    .ok_or_else(|| failure(400, "段评形状缺少 para_content（段落原文）"))?;
+                if content.chars().count() > 2000 {
+                    return Err(failure(400, "para_content 过长"));
+                }
+                let utf16_len = content.encode_utf16().count();
+                json!({"book_id": id.to_string(), "item_version": "0", "para_content": content,
+                    "pos_v1": {"start_para_index": para, "end_para_index": para,
+                    "start_word_pos": 0, "end_word_pos": utf16_len,
+                    "start_media_index": 0, "end_media_index": 0}})
+            } else {
+                json!({"book_id": id.to_string()})
+            };
             let payload = json!({
-                "business_param": {"book_id": id.to_string()},
+                "business_param": business_param,
                 "comment_type": comment_type,
                 "commit_source": commit_source,
                 "data_type": data_type,
@@ -313,16 +341,19 @@ fn build_call(
             });
             let body = serde_json::to_vec(&payload).unwrap_or_default();
             let (device_id, install_id) = device.unwrap_or(("0", "0"));
+            // Query bag mirrors MoYiC6/fanqie-desktop build_query +
+            // compliance_status=0 (recipe source cited above); the earlier
+            // minimal 73932 bag reached upstream but returned 103001.
             let query = format!(
-                "aid=1967&app_name=novelapp&device_platform=android&version_code=73932\
-                 &version_name=7.3.9.32&device_id={device_id}&iid={install_id}"
+                "iid={install_id}&device_id={device_id}&ac=wifi&channel=43536163a\
+                 &aid=1967&app_name=novelapp&version_code=70132&version_name=7.0.1.32\
+                 &device_platform=android&os=android&ssmix=a&os_version=10\
+                 &device_type=P30&device_brand=realme&update_version_code=70132\
+                 &manifest_version_code=70132&pv_player=70132&compliance_status=0"
             );
             let mut headers = Manager::new().generate_headers(&query, Some(&body));
             headers.push(("Cookie".into(), cookie.to_owned()));
-            headers.push((
-                "User-Agent".into(),
-                crate::upstream::client::DEFAULT_USER_AGENT.into(),
-            ));
+            headers.push(("User-Agent".into(), "com.dragon.read".into()));
             headers.push((
                 "Content-Type".into(),
                 "application/json; charset=utf-8".into(),
