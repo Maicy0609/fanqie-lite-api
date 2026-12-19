@@ -15,6 +15,7 @@
 
 ### Added
 
+- **docs sprint**：README 五分钟上手链路（搜索→详情→目录→正文→段评）与 Cookie 获取/保管指南（自托管定位、网站/App 版区别、CSRF 头名）。
 - **段评发表**：comments/add 段评形状默认四元组（15/1/0/2，配方来源 MoYiC6/fanqie-desktop），2026-12-19 真实账号发送验证 code=0（须真实 device/iid）。
 
 ## [0.5.0] - 2026-12-19

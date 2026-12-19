@@ -70,6 +70,46 @@ curl -H "Authorization: Bearer change-me" \
 所以 ready 不等于每个条目都可用于解密。没有启动参数 token（`--token` /
 `FQ_API_TOKENS`）会直接拒绝启动 —— 一个不鉴权的监听端口等于把本机的设备身份借给任何人。
 
+### 五分钟上手链路
+
+服务跑起来后（下例 token 用 `fqtest`，正式部署换自己的），一条完整链路：
+搜索 → 详情 → 目录 → 正文 → 段评。响应多为上游形状透传，关键字段在每步注明。
+
+```bash
+export T=fqtest B=http://127.0.0.1:18921/api/v1
+# 1 搜索：条目在 search_tabs[].data[].book_data，取 book_id
+curl -s -H "Authorization: Bearer $T" "$B/search?query=%E5%89%91%E6%9D%A5" | head -c 600
+# 2 详情
+curl -s -H "Authorization: Bearer $T" "$B/books/<book_id>/detail" | head -c 600
+# 3 目录：data.item_data_list[]，每项取 item_id 与 version（= item_version）
+curl -s -H "Authorization: Bearer $T" "$B/books/<book_id>/directory" | head -c 600
+# 4 正文：带 book_id，空 body/110 时自动回退 full/novel
+curl -s -H "Authorization: Bearer $T" "$B/chapters/<item_id>?book_id=<book_id>" | head -c 600
+# 5 段评计数 map：先看哪段有评论（para_id 是正文 <p idx="N"> 的段落 ID，非序号）
+curl -s -H "Authorization: Bearer $T" "$B/chapters/<item_id>/reviews?item_version=<version>"
+# 6 段评正文
+curl -s -H "Authorization: Bearer $T" \
+  "$B/chapters/<item_id>/paragraphs/<para_id>/comments?book_id=<book_id>&item_version=<version>&count=5"
+```
+
+业务错误可能 HTTP 200 且 `code != 0`，客户端必须看 body 的 `code`，不能只看状态码；
+段评回退时响应是 `data.comments[]`，与正常 `data.data_list[]` 形状不同，需兼容两种。
+
+### Cookie 获取与保管（账号功能）
+
+本服务定位**用户自己设备自托管**，不向外提供服务；Cookie 只在你自己的设备与
+上游之间流转，可以安全存在本地，但仍按凭据保护（不要提交进仓库、不要贴进日志/issue）。
+
+- **网站版 Cookie**（书架增删/分组、进度同步）：浏览器登录 fanqienovel.com 后，
+  DevTools → Application → Cookies 复制整串，须含 `sessionid` 与
+  `passport_csrf_token`。写接口 CSRF 头名是 `x-tt-passport-csrf-token`
+  （服务端自动提取；`x-secsdk-csrf-token` 单独或双头并存均 403）。
+- **App 版 Cookie**（个性化推荐、段评发表）：含 `sessionid`/`sessionid_ss`/`sid_tt`
+  任一非空即可；未必带 `passport_csrf_token`，不能替代网站版做书架写。
+- Cookie 只走账号路由的 POST body，服务端不落盘、不进日志；账号写与个性化
+  默认关闭，须 `--account-write` 显式开启。细节见
+  [`docs/ACCOUNT-WRITE-API.md`](docs/ACCOUNT-WRITE-API.md)。
+
 ### 数据目录
 
 ```
