@@ -99,6 +99,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/api/devices/refill", post(refill))
         .route("/admin/api/cookie", post(save_cookie))
         .route("/admin/api/cookie/remove", post(remove_cookie))
+        .route("/admin/api/cookie/login", post(cookie_login))
 }
 
 async fn page() -> Response {
@@ -226,12 +227,53 @@ async fn remove_token(State(state): State<AppState>, request: Request) -> Respon
 
 fn cookie_status_json(state: &AppState) -> serde_json::Value {
     let status = state.cookie_store.status();
+    let login = state.cookie_login.snapshot();
     json!({
         "stored": status.stored,
         "has_session": status.has_session,
         "has_csrf": status.has_csrf,
         "saved_at": status.saved_at,
+        "login": { "state": login.state, "message": login.message },
     })
+}
+
+/// Starts the dedicated-browser login capture on this host: opens
+/// fanqienovel.com in the operator's Chrome/Edge (QR scan inside the web
+/// login page), polls CDP for the login cookie, stores it encrypted.
+/// Returns 202 immediately; progress lands in the state API's
+/// `cookie.login`. Optional JSON body: `{"renew": true}` relaunches the
+/// kept profile headless to silently refresh.
+async fn cookie_login(State(state): State<AppState>, request: Request) -> Response {
+    if !session_valid(&state, &request) {
+        return json_error(StatusCode::UNAUTHORIZED, "需要先登录");
+    }
+    let body = axum::body::to_bytes(request.into_body(), MAX_LOGIN_BODY)
+        .await
+        .unwrap_or_default();
+    let renew = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| v.get("renew").and_then(serde_json::Value::as_bool))
+        .unwrap_or(false);
+    if !state.cookie_login.try_start() {
+        return json_error(StatusCode::CONFLICT, "已有登录捕获正在进行");
+    }
+    let opts = crate::cdp_login::LoginOptions {
+        data_dir: state.data_dir.clone(),
+        browser: std::env::var_os("FQ_BROWSER").map(std::path::PathBuf::from),
+        timeout: std::time::Duration::from_secs(if renew { 60 } else { 300 }),
+        renew,
+    };
+    let store = state.cookie_store.clone();
+    let job = state.cookie_login.clone();
+    tokio::task::spawn_blocking(move || {
+        let result = crate::cdp_login::run_login_into(&opts, Some(&store));
+        job.finish(&result);
+    });
+    (
+        StatusCode::ACCEPTED,
+        axum::Json(json!({ "ok": true, "cookie": cookie_status_json(&state) })),
+    )
+        .into_response()
 }
 
 /// Stores the operator's Fanqie web cookie, encrypted at rest. The value

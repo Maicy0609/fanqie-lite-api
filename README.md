@@ -105,7 +105,19 @@ curl -s -H "Authorization: Bearer $T" \
   `passport_csrf_token`），实测可用于书架/进度/个性化/段评发表全部账号功能，
   不需要另一套 App 凭证。写接口 CSRF 头名是 `x-tt-passport-csrf-token`
   （服务端自动提取；`x-secsdk-csrf-token` 单独或双头并存均 403）。
-- **引导填入**：打开管理页 `/admin` 登录，页面「番茄 Cookie」区有获取步骤，
+- **扫码登录（推荐）**：管理页 `/admin`「番茄 Cookie」区点「扫码登录」
+  （`POST /admin/api/cookie/login`），后端用本机 Chrome/Edge 以独立 profile
+  （`<data-dir>/browser-profile`）打开 fanqienovel.com，你正常登录（网页
+  登录页内可扫码），后端经 CDP 检测到登录态后自动加密保存并关闭窗口，
+  不用开 DevTools 复制；进度在管理页状态与 `/admin/api/state` 的
+  `cookie.login`。profile 会保留，Cookie 快过期时点「静默续期」无头重开
+  同一 profile 刷新；登录态失效则重新扫码。找不到浏览器时用 `FQ_BROWSER`
+  指定路径。无管理页场景也保留子命令 `fqapi-server login [--renew]`。
+- **无桌面 Linux 兜底**：扫码登录需要图形桌面（Windows/macOS 直接可用；
+  Linux 需 `DISPLAY`/`WAYLAND_DISPLAY`，无桌面时接口干净报错并引导兜底，
+  不会挂起）。兜底两条：①在有桌面的机器登录复制 Cookie，管理页手动粘贴；
+  ②此前扫码登录过的 profile 还在时，「静默续期」无头刷新，无需桌面。
+- **手动粘贴（兜底）**：打开管理页 `/admin` 登录，页面「番茄 Cookie」区有获取步骤，
   粘贴整串（或请求头 `Cookie: ...` 整行）保存即可。保存后以 pool key
   加密落盘 `<data-dir>/cookie.enc`（Unix `0600`），管理页永不回显、只显示
   是否已保存/是否含 CSRF；可随时删除。
@@ -122,7 +134,8 @@ data/
 ├─ config/device_pool.json  # 设备池；首次保存后出现，有密钥时 AES-256-CBC + HMAC-SHA256 加密
 ├─ pool.key                 # 池加密密钥（64 hex 字符；外部注入时可不存在）
 ├─ tokens.json              # 管理页添加的运行时令牌（明文 JSON；启动参数令牌不落盘）
-├─ cookie.enc               # 管理页保存的番茄 Cookie（pool key 加密；未保存时不存在）
+├─ cookie.enc               # 保存的番茄 Cookie（pool key 加密；未保存时不存在）
+├─ browser-profile/         # 扫码登录的专用浏览器 profile（保留供 --renew 静默续期）
 ├─ src/                     # 媒体缓存及 .cachefmt-v2* 迁移标记
 ├─ rust.log                 # 核心日志，1 MiB 轮转
 └─ rust.log.1               # 上一份核心日志（轮转后出现）

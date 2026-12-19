@@ -11,11 +11,14 @@
 
 ### Fixed
 
+- **管理页手机端修复与文案精简**：响应式布局（安全区、表格横滚、标题与状态不再挤压、触摸目标加大），说明改为折叠/分步卡片、只留短句；无头浏览器手机/平板/PC 三档截图冒烟。
+
 - **文档漂移清零**：README/API/ACCOUNT-WRITE-API 同步段评发表已验证、FQ_ACCOUNT_WRITE 环境变量与 Docker 镜像新名。
 
 ### Added
 
 - **Cookie 引导与本地加密存储**：管理页粘贴网页版 Cookie（获取步骤内嵌），pool key 加密落盘 `cookie.enc`、永不回显、状态检测（已保存/含 CSRF）；账号路由请求体无 Cookie 时自动使用已保存的。
+- **扫码登录（专用登录窗口 + CDP，HTTP 触发）**：管理页「扫码登录」按钮 `POST /admin/api/cookie/login` 启动本机浏览器窗口轮询捕获存 `cookie.enc`，状态经 `/admin/api/state` 的 `cookie.login` 反映（单飞，重复触发 409）；`login` 子命令保留作无管理页/静默续期兜底。原条目：**`login` 子命令（专用登录窗口 + CDP）**：本机 Chrome/Edge 独立 profile 打开 fanqienovel.com（网页内可扫码），CDP `Storage.getCookies` 轮询登录态自动加密保存；profile 保留，`login --renew` 无头静默续期。零新依赖的极小 CDP 客户端（选型记录见 `cdp_login.rs` 模块注释：chromiumoxide/headless_chrome 均在维护，但为单个 CDP 调用不引入整棵依赖树）；手动粘贴保留兜底。
 - **docs sprint**：README 五分钟上手链路（搜索→详情→目录→正文→段评）与 Cookie 获取/保管指南（自托管定位、网站/App 版区别、CSRF 头名）。
 - **段评发表**：comments/add 段评形状默认四元组（15/1/0/2，配方来源 MoYiC6/fanqie-desktop），2026-12-19 真实账号发送验证 code=0（须真实 device/iid）。
 
