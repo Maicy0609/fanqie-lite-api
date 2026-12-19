@@ -148,10 +148,10 @@ fn seed_pool(dir: &Path, count: usize) {
     .expect("write pool");
 }
 
-async fn build_core_experimental(
+async fn build_core_account_write(
     dir: &Path,
     upstream_origin: &str,
-    experimental_account_write: bool,
+    account_write: bool,
 ) -> Arc<Server> {
     let config_path = dir.join("config.json");
     std::fs::write(&config_path, r#"{"algorithm_type":"8404","port":0}"#).expect("config");
@@ -170,7 +170,7 @@ async fn build_core_experimental(
         cfg: Arc::new(core_config),
         src_dir: dir.join("src").to_string_lossy().into_owned(),
         filters: Arc::new(filters),
-        experimental_account_write: std::sync::atomic::AtomicBool::new(experimental_account_write),
+        account_write: std::sync::atomic::AtomicBool::new(account_write),
         account_write_pacing_ms: 1000,
         account_origin_override: None,
     });
@@ -237,9 +237,9 @@ async fn start_with(
     .await
 }
 
-/// Harness with the experimental account-write switch on in both the
+/// Harness with the account-write switch on in both the
 /// server config and the core ctx (mirrors main.rs wiring).
-async fn start_experimental(token: &str, anonymous_read: bool, account_routes: bool) -> Harness {
+async fn start_account_write(token: &str, anonymous_read: bool, account_routes: bool) -> Harness {
     start_full(token, anonymous_read, 5, false, false, account_routes, true).await
 }
 
@@ -251,13 +251,13 @@ async fn start_full(
     pretty_json: bool,
     gzip_json: bool,
     account_routes: bool,
-    experimental_account_write: bool,
+    account_write: bool,
 ) -> Harness {
     install_crypto_provider();
     let dir = temp_dir(if anonymous_read { "anon" } else { "auth" });
     seed_pool(&dir, devices);
     let (origin, upstream) = mock_upstream().await;
-    let server = build_core_experimental(&dir, &origin, experimental_account_write).await;
+    let server = build_core_account_write(&dir, &origin, account_write).await;
 
     let cfg = Config {
         data_dir: dir.clone(),
@@ -271,7 +271,7 @@ async fn start_full(
         pretty_json,
         gzip_json,
         account_routes,
-        experimental_account_write,
+        account_write,
     };
     let app = router(AppState::from_config(server, &cfg)).expect("router");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -1007,8 +1007,8 @@ async fn account_routes_are_not_refused_when_enabled() {
 }
 
 #[tokio::test]
-async fn experimental_account_write_is_403_when_switch_off() {
-    // Default harness: experimental_account_write=false in config and core.
+async fn account_write_is_403_when_switch_off() {
+    // Default harness: account_write=false in config and core.
     let h = start("secret", false, 5).await;
     for path in [
         "/api/v1/account/fanqie/shelf/add",
@@ -1029,7 +1029,7 @@ async fn experimental_account_write_is_403_when_switch_off() {
 }
 
 #[tokio::test]
-async fn anonymous_read_never_opens_experimental_account_write() {
+async fn anonymous_read_never_opens_account_write() {
     let h = start("secret", true, 5).await;
     let response = client()
         .post(h.url("/api/v1/account/fanqie/shelf/add"))
@@ -1050,7 +1050,7 @@ async fn anonymous_read_never_opens_experimental_account_write() {
 }
 
 #[tokio::test]
-async fn no_account_routes_also_closes_experimental_writes() {
+async fn no_account_routes_also_closes_account_writes() {
     let h = start_with("secret", false, 5, false, false, false).await;
     let response = client()
         .post(h.url("/api/v1/account/fanqie/shelf/delete"))
@@ -1064,10 +1064,10 @@ async fn no_account_routes_also_closes_experimental_writes() {
 }
 
 #[tokio::test]
-async fn experimental_on_but_no_account_routes_is_still_403() {
+async fn account_write_on_but_no_account_routes_is_still_403() {
     // Switch on in config+core, account family off: the family kill
     // switch wins even for a valid token holder.
-    let h = start_experimental("secret", false, false).await;
+    let h = start_account_write("secret", false, false).await;
     let response = client()
         .post(h.url("/api/v1/account/fanqie/shelf/add"))
         .bearer_auth("secret")
@@ -1080,10 +1080,10 @@ async fn experimental_on_but_no_account_routes_is_still_403() {
 }
 
 #[tokio::test]
-async fn experimental_on_anonymous_read_without_token_is_401() {
+async fn account_write_on_anonymous_read_without_token_is_401() {
     // Switch on + anonymous-read: account routes still require a token,
     // so an unauthenticated caller gets 401 (not the switch-off 403).
-    let h = start_experimental("secret", true, true).await;
+    let h = start_account_write("secret", true, true).await;
     let response = client()
         .post(h.url("/api/v1/account/fanqie/shelf/add"))
         .header("content-type", "application/json")

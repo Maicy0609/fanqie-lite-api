@@ -9,7 +9,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Cookie 个性化推荐扩到 channels / series-feed**：新增 `POST /api/v1/account/fanqie/recommend/channels` 与 `.../recommend/series-feed`（`cell_id` 必填），参数分别镜像 channel_tabs / series_feed handler、仅多 Cookie 头；2026-12-19 实测跨条件 Jaccard 0.026 / 0.067。文档路径 76→78。
+- **分组移动 shelf/update 真实验证**（2026-12-19，移组后恢复基线）：`group_name` 必填且可新建分组；只带 `group_id` 返回 code=0 但落入未分组，实现层改为本地 400 拒绝。新建的空测试分组实体留在账号上。
+
 ### Changed
+
+- **账号写去实验性标签**：书架增删/分组与进度同步已真实账号验证，开关改名 `--account-write` / `FQ_ACCOUNT_WRITE=1`（旧名 `--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 保留别名），仍默认关闭；响应包装移除 `experimental: true`。评论发表四元组仍未实测，文档如实标注。
+
 
 - **API.md 文档契约批量补齐**（只改文档）：书评/剧评分页改记 cursor（offset 不生效）、点赞改记 liked/target_type/book_id（series_id 不生效）、videos/detail 占位符更正为 series_id、首页榜单目录链、detail/video_data 透传字段、tone_id 缺省差异、share 参数、timepoints req_type 与错误码、书旗 data.path 语义、series-feed 分页。
 

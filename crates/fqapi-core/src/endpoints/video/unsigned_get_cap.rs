@@ -41,7 +41,7 @@ async fn test_ctx(origin: String, dir: &Path) -> Ctx {
         cfg: Arc::new(crate::config::Config::default()),
         src_dir: dir.to_string_lossy().into_owned(),
         filters: Arc::new(crate::filter::FilterManager::default()),
-        experimental_account_write: std::sync::atomic::AtomicBool::new(false),
+        account_write: std::sync::atomic::AtomicBool::new(false),
         account_write_pacing_ms: 1000,
         account_origin_override: None,
     }

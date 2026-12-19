@@ -1,12 +1,13 @@
-# 网站侧账号接口族（实验性已实现，默认关闭）
+# 网站侧账号接口族（已实现，默认关闭）
 
-> **状态：实验性已实现、默认关闭、真实写未执行验证（2026-12-18
-> Maicy 批准制作）。** 书架增删/分组、进度同步、评论发表与 Cookie
-> 个性化推荐共 6 条路由，须 `--experimental-account-write` /
-> `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 显式开启；`--no-account-routes`
-> 一并关闭，`--anonymous-read` 绝不放行。**真实账号写操作从未在本
-> 项目执行过**：写配方仍是第三方静态证据，真实可用性/CSRF 头名/
-> 风控反应未经验证，合并与真实写测试须另行批准。下表其余只读/登录
+> **状态：已实现、默认关闭（会改账号状态，须显式开启）。**
+> 书架增删/分组、进度同步、评论发表与 Cookie 个性化推荐
+> （首页/channels/series-feed）共 8 条路由，须 `--account-write` /
+> `FQ_ACCOUNT_WRITE=1` 显式开启（旧名 `--experimental-account-write` /
+> `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 保留别名）；`--no-account-routes`
+> 一并关闭，`--anonymous-read` 绝不放行。书架 add/delete/update 与
+> 进度同步已于 2026-12-19 经 Maicy 批准真实账号验证并恢复原样，
+> 不再称实验性；评论发表四元组仍无实测配方。下表其余只读/登录
 > 接口（multidetail、划线、用户信息、扫码登录）仍未实现。
 
 ## 来源与证据等级
@@ -34,7 +35,7 @@ mcp-server-fanqie 用 `x-tt-passport-csrf-token`，值都取 Cookie 里的
 |---|---|---|---|
 | 加入书架 | POST `/reading/bookapi/bookshelf/add/v:version/?aid=1967&iid=0&version_code=57700&update_version_code=57700` | JSON `{identify_data:[{book_id, book_type:0, asterisked:false, modify_time:<ms>}], add_book_source:0}` | 写 |
 | 移出书架 | POST `/reading/bookapi/bookshelf/delete/v:version/?aid=1967&iid=0&version_code=57700&update_version_code=57700` | JSON `{identify_data:[{book_id, book_type:0, remove_type:1, modify_time:<ms>}]}`（**2026-12-19 实测**：不带 aid/version query 返回 `100103 PARAM_INVALID`，带与 add 相同 query 成功；下游项目未带 query 是其配方错误） | 写 |
-| 分组移动 | POST `/reading/bookapi/bookshelf/update/v:version/?aid=1967&iid=0&version_code=57700` | JSON `{book_data:[{book_id, book_type:0, modify_time:<ms>, group_id?, group_name?}]}`；group_name 可新建分组 | 写 |
+| 分组移动 | POST `/reading/bookapi/bookshelf/update/v:version/?aid=1967&iid=0&version_code=57700` | JSON `{book_data:[{book_id, book_type:0, modify_time:<ms>, group_id?, group_name}]}`；**2026-12-19 实测**：group_name 必填且可新建分组，只带 group_id 返回 code=0 但落入未分组，group_id+group_name 双带正常移组并已恢复 | 写 |
 | 进度上报 | POST `/api/reader/book/update_progress` | query `book_id, item_id, read_progress, index, read_timestamp=<秒>, genre_type`（**2026-12-19 实测**：原样报回进度行值成功；read_progress 是独立整数而非章序号，genre_type 随书观测到 0，下游写死 read_progress=index/genre_type=1 与行内值不符） | 写 |
 | 书架批量详情 | POST `/api/bookshelf/multidetail` | JSON `{books:[{book_id, item_id}]}`，响应 `data.detail_list[]`；mcp 项目每批 20 本 | 只读 |
 | 阅读进度列表 | GET `/api/reader/book/progress` | 无参，响应 `data[]`（book_id/item_id/index/read_progress/read_timestamp/genre_type；除 read_progress 为整数外均为字符串数字，2026-12-19 实测） | 只读 |
@@ -70,16 +71,18 @@ mcp-server-fanqie 用 `x-tt-passport-csrf-token`，值都取 Cookie 里的
   必须跟随跳转链并收集 Set-Cookie，是另一套传输语义，不能塞进
   现有白名单模型。
 
-## 已实现的实验性路由（2026-12-18）
+## 已实现的路由
 
 | 路由 | 上游 | 备注 |
 |---|---|---|
 | `POST /api/v1/account/fanqie/shelf/add` | 网站侧 bookshelf/add | Cookie 须含 `passport_csrf_token`，提取进 `x-tt-passport-csrf-token` 头（2026-12-19 真实验证：add 成功入架、delete 成功恢复；`x-secsdk-csrf-token` 单独/双头均 403）；缺 CSRF 本地 400 不照发 |
 | `POST /api/v1/account/fanqie/shelf/delete` | 网站侧 bookshelf/delete | 同上；须带 aid/version query（实测不带为 PARAM_INVALID） |
-| `POST /api/v1/account/fanqie/shelf/update` | 网站侧 bookshelf/update | 需 `group_id` 或 `group_name` |
+| `POST /api/v1/account/fanqie/shelf/update` | 网站侧 bookshelf/update | `group_name` 必填（实测只带 group_id 无效），`group_id` 可选同带；2026-12-19 真实验证移组并恢复（新建的空测试分组实体留在账号上） |
 | `POST /api/v1/account/fanqie/progress/update` | 网站侧 update_progress | `read_timestamp` 服务端生成当前秒 |
 | `POST /api/v1/account/fanqie/comments/add` | App 侧 comment/add/v1（设备签名 + Cookie） | 静态证据只有短剧评论 commit_source=12、弹幕 1500、回复 13；**书评/章评四元组无配方证据**，故 `group_type`/`data_type`/`commit_source` 须调用方显式给出，不设猜测默认值 |
 | `POST /api/v1/account/fanqie/recommend` | App 侧 bookmall/tab/v（只读） | 参数与现有 homepage handler 完全一致（reading724 参数袋 + 首页字段），仅多 Cookie 头这一个变量；放账号域而非给公开 homepage 加可选 cookie，保持「带 cookie 的路由都在 /account/*、永远要 token、可整族关闭」的隔离原则 |
+| `POST /api/v1/account/fanqie/recommend/channels` | App 侧 bookmall/tab/v（只读） | 参数与 channel_tabs handler 一致，仅多 Cookie 头；2026-12-19 实测跨条件 Jaccard 0.026 |
+| `POST /api/v1/account/fanqie/recommend/series-feed` | App 侧 bookmall/cell/change/v（只读） | 参数与 series_feed handler 一致，仅多 Cookie 头，`cell_id` 必填；2026-12-19 实测同 cell 跨条件 Jaccard 0.067 |
 
 **合规要求（硬约束）**：发送任何与真实 Cookie 账号关联的数据包前必须
 合规校验——参数与官方客户端正常请求一致、数值有界，绝不为了测试发
@@ -111,11 +114,11 @@ session 分页未打通：next_offset=12 作 offset 回空响应，session+offse
 1. **改账号状态**：书架增删/分组/进度上报/评论发表会真实修改
    用户账号，误操作（客户端 bug、重试、并发）直接作用在账号上，
    且没有撤销接口证据。现状：默认关闭、显式开启才放行；本地真
-   串行 + 1 秒 pacing 防并发/批量；真实写从未执行，首次真实测试
-   须单独批准并选可恢复操作（如加一本再移出）。
+   串行 + 1 秒 pacing 防并发/批量；书架增删/分组与进度已真实验证并恢复；评论发表未实测，
+   首次真实测试须单独批准。
 2. **鉴权模型**：本服务 token 无 scope，token 泄露代价在开启后
-   从「读数据」变成「改账号」。现状：已用独立实验开关
-   （`--experimental-account-write`，默认关）+ `--no-account-routes`
+   从「读数据」变成「改账号」。现状：已用独立开关
+   （`--account-write`，默认关）+ `--no-account-routes`
    整族关闭 + `--anonymous-read` 永不放行三层隔离；写专用 token
    未做，开启前应评估 token 持有者范围。
 3. **凭据保管**：现状与现有账号域一致——Cookie 只在单次请求体
@@ -123,16 +126,16 @@ session 分页未打通：next_offset=12 作 offset 回空响应，session+offse
    若将来做扫码登录，保管还是交回调用方须先决策。
 4. **风控**：网站侧写接口的频率/行为风控仍未知。现状：参数
    本地严格有界校验、真串行 + pacing、禁止批量/高频；触发
-   验证码/账号异常的代价仍由用户账号承担，真实反应未验证。
+   验证码/账号异常的代价仍由用户账号承担，已验证操作未触发风控，评论发表未知。
 5. **审计**：现状只有 access log 记路径，不记谁改了哪本书；
    审计日志（不记录 Cookie/CSRF 值）未做，开启写接口前应补。
-6. **证据强度**：写配方仍是第三方静态证据，未实测；个性化
+6. **证据强度**：书架/进度配方已真实验证；评论四元组仍是静态证据；个性化
    推荐有多轮只读对照（强，见上）。真实写验证须逐条单独批准。
 
 ## 后续切分（现状与未做项）
 
-- 已做（实验性、默认关闭）：书架增删/分组、进度同步、评论
-  发表（四元组显式给出）、Cookie 个性化推荐。
+- 已做（默认关闭）：书架增删/分组、进度同步、评论
+  发表（四元组显式给出）、Cookie 个性化推荐三面。
 - 未做只读：划线/书签列表、用户信息、书架批量详情、网站侧
   书架/进度列表——与现有域同为只读白名单模型，风险最低。
 - 未做登录：扫码登录涉及凭据保管模型，先定保管还是交回

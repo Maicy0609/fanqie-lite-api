@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Maicy0609/fanqie-lite-api)](https://github.com/Maicy0609/fanqie-lite-api/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
-**把番茄小说/短剧/漫画/听书的后端能力变成一个自己能跑的 HTTP 服务**：搜索、书籍目录与正文、短剧取流、漫画图片、评论、账号书架等 76 条文档路径，统一走 `http://127.0.0.1:18921/api/v1/...` + Bearer token，任何前端或脚本都能接。
+**把番茄小说/短剧/漫画/听书的后端能力变成一个自己能跑的 HTTP 服务**：搜索、书籍目录与正文、短剧取流、漫画图片、评论、账号书架等 78 条文档路径，统一走 `http://127.0.0.1:18921/api/v1/...` + Bearer token，任何前端或脚本都能接。
 
 它移植自 fqapp（现 [novel-sound](https://github.com/ch6vip/novel-sound)）的 Rust 核心，改成独立服务后前端可以多平台复用、前后端分离、并接入第三方工具。当前发布版本 **v0.4.0**，变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
@@ -19,7 +19,7 @@
 - 小说：搜索（含联想词）、详情、目录、正文解密、段评正文、书评/章评
 - 短剧：剧集详情、批量详情、取流（CDN 地址 + `key_hex`，或服务端下载解密缓存）
 - 漫画/听书/书旗：漫画图片解密缓存、音频、书旗（Shuqi）独立源
-- 账号域（默认开启只读采集，可关闭）：书架、历史、进度；实验性账号写与 Cookie 个性化推荐默认关闭
+- 账号域（默认开启只读采集，可关闭）：书架、历史、进度；账号写与 Cookie 个性化推荐默认关闭（须显式开启）
 - 运维面：`/healthz` `/readyz` 探针、Prometheus `/metrics`、`/admin` 管理页面、Docker 部署
 - 鉴权：Bearer token 必填，媒体路径额外接受 `?token=`；没有 token 拒绝启动
 
@@ -128,7 +128,7 @@ data/
 | `--pretty-json` | 关 | 缩进 dispatch 返回的缓冲 JSON（调试用；会改变响应字节） |
 | `--gzip-json` | 关 | 按 `Accept-Encoding` 对大于 256 字节的 JSON 响应 gzip 压缩 |
 | `--no-account-routes` | 关（即 account 路由默认开启） | 关闭 `/api/v1/account/*`，关闭后返回 403 |
-| `--experimental-account-write` | 关 | **实验性**：开启账号写（书架增删/分组、进度、评论）与 Cookie 个性化推荐 6 条路由，会改账号状态；书架增删与进度同步已真实验证，分组移动与评论发表未验证；`FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 等效，`--no-account-routes` 一并关闭 |
+| `--account-write` | 关 | 开启账号写（书架增删/分组、进度、评论）与 Cookie 个性化推荐（首页/channels/series-feed）8 条路由，会改账号状态；书架增删/分组与进度同步已真实验证并恢复，评论发表四元组未验证；`FQ_ACCOUNT_WRITE=1` 等效，旧名 `--experimental-account-write` / `FQ_EXPERIMENTAL_ACCOUNT_WRITE=1` 保留别名，`--no-account-routes` 一并关闭 |
 
 对应环境变量为 `FQ_DATA_DIR`、`FQ_LISTEN`、`FQ_API_TOKENS`、`FQ_ANONYMOUS_READ`、
 `FQ_MAX_CONCURRENCY`、`FQ_TIMEOUT_SECS`、`FQ_CORS_ORIGINS`、`FQ_UPSTREAM_ORIGIN`、
@@ -270,7 +270,7 @@ dispatch 与响应对象构造，不含流式媒体传输和外层 gzip/CORS 处
 crates/fqapi-core/     # 从 fqapp/rust 移植的核心（偏离见 docs/UPSTREAM.md §3）
   src/runtime/         # 进程级状态：init / shutdown / 取消 / 超时
   src/dispatch.rs      # 唯一分发器（Request -> Response，HTTP 形状）
-  src/endpoints/       # 56 个已注册 API / 76 条文档路径（含书旗 4 条、1 条未实现路径）
+  src/endpoints/       # 56 个已注册 API / 78 条文档路径（含书旗 4 条、1 条未实现路径）
   src/sign/            # x-argus / x-ladon / x-gorgon / simon / sm3 / 短剧 V5
   src/device/          # 设备池 + 四步注册 + 池文件加密
   src/upstream/        # 带签名的 HTTP、设备轮换、CM/DH 握手、播放门与预算
@@ -307,7 +307,7 @@ docs/
 ## 客户端
 
 `clients/python/` 是一个纯标准库的参考实现和端到端测试驱动器；它只覆盖常用子集，
-不是 76 条路径的完整客户端，接口契约以 [`docs/API.md`](docs/API.md) 为准：
+不是 78 条路径的完整客户端，接口契约以 [`docs/API.md`](docs/API.md) 为准：
 
 ```bash
 export FQ_API_TOKEN=your-token
@@ -331,7 +331,7 @@ api.media_url("/src/img_abc.jpg")   # 自动带上 ?token=
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked             # 当前基线 474 passed（2 ignored）
+cargo test --workspace --locked             # 当前基线 479 passed（2 ignored）
 python scripts/check_api_doc.py
 python scripts/check_upstream_blobs.py
 cd clients/python && python -m unittest
@@ -374,7 +374,7 @@ CI（`.github/workflows/ci.yml`）跑五道门槛：fmt+clippy、cargo test、AP
 - 改了上游哪些地方、怎么验证的 → [`docs/UPSTREAM.md`](docs/UPSTREAM.md)
 - 协议异常先查什么 → [`docs/UPSTREAM-PROFILE.md`](docs/UPSTREAM-PROFILE.md)
 - 插件协议与移植阶段 → [`docs/PLUGIN-PROTOCOL.md`](docs/PLUGIN-PROTOCOL.md)
-- 实验性账号写与个性化推荐 → [`docs/ACCOUNT-WRITE-API.md`](docs/ACCOUNT-WRITE-API.md)
+- 账号写与个性化推荐 → [`docs/ACCOUNT-WRITE-API.md`](docs/ACCOUNT-WRITE-API.md)
 
 历史或未实施方案：`docs/backend-analysis.md`、`docs/PORTING-ANALYSIS.md`、
 `docs/CLIENT-MIGRATION.md`。它们保留决策背景，不代表当前实现。

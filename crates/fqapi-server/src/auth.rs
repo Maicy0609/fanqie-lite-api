@@ -44,11 +44,11 @@ pub async fn require_token(
 ) -> Response {
     let path = request.uri().path().to_string();
     if fqapi_core::endpoints::account_write::Action::from_path(&path).is_some()
-        && !state.experimental_account_write
+        && !state.account_write
     {
         return json_error(
             StatusCode::FORBIDDEN,
-            "experimental account write is disabled on this server",
+            "account write is disabled on this server",
         );
     }
     if path.starts_with("/api/v1/account/") && !state.account_routes {

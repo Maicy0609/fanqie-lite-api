@@ -58,7 +58,7 @@ pub struct AppState {
     pub metrics: Arc<crate::metrics::Metrics>,
     /// Serve `/api/v1/account/*` (forwards a user's upstream cookie).
     pub account_routes: bool,
-    pub experimental_account_write: bool,
+    pub account_write: bool,
     /// Brute-force guard for the admin login endpoint.
     pub login_guard: Arc<crate::admin::LoginGuard>,
 }
@@ -80,7 +80,7 @@ impl AppState {
             gzip_json: cfg.gzip_json,
             metrics: Arc::new(crate::metrics::Metrics::new()),
             account_routes: cfg.account_routes,
-            experimental_account_write: cfg.experimental_account_write,
+            account_write: cfg.account_write,
             login_guard: Arc::new(crate::admin::LoginGuard::default()),
         }
     }

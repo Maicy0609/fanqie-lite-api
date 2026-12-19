@@ -1,4 +1,4 @@
-//! 实验性账号写 + Cookie 个性化推荐契约（独立维护新增，默认关闭）。
+//! 账号写 + Cookie 个性化推荐契约（独立维护新增，默认关闭）。
 //!
 //! mock 上游钉住每个写路由的 path/method/body/CSRF 头；开关关时 403
 //! 且不发上游请求；参数超界本地 400、绝不透传。测试 cookie 是假值，
@@ -29,10 +29,7 @@ async fn enabled_server(
     dir: &TempDir,
 ) -> std::sync::Arc<fqapi_core::endpoints::Server> {
     let server = build_server(dir, Some(upstream.origin.clone()), &[], &[], &pool_json(5)).await;
-    server
-        .ctx
-        .experimental_account_write
-        .store(true, Ordering::Relaxed);
+    server.ctx.account_write.store(true, Ordering::Relaxed);
     server
 }
 
@@ -96,7 +93,7 @@ async fn shelf_add_delete_update_pin_website_recipe_and_csrf() {
         &server,
         &post(
             "/api/v1/account/fanqie/shelf/update",
-            json!({"cookie": FAKE_COOKIE, "book_id": BOOK, "group_id": "7"}),
+            json!({"cookie": FAKE_COOKIE, "book_id": BOOK, "group_id": "7", "group_name": "dl"}),
         ),
     )
     .await;
@@ -134,6 +131,7 @@ async fn shelf_add_delete_update_pin_website_recipe_and_csrf() {
     );
     let body: Value = serde_json::from_slice(&calls[2].body).expect("json");
     assert_eq!(body["book_data"][0]["group_id"], json!("7"));
+    assert_eq!(body["book_data"][0]["group_name"], json!("dl"));
     upstream.shutdown();
 }
 
@@ -241,6 +239,45 @@ async fn recommend_mirrors_homepage_params_plus_cookie_only() {
 }
 
 #[tokio::test]
+async fn recommend_channels_and_series_feed_mirror_handlers_plus_cookie() {
+    let upstream = MockUpstream::start(|_| MockReply::json(json!({"code": 0, "data": []}))).await;
+    let dir = TempDir::new("account-write-recommend-surfaces");
+    let server = enabled_server(&upstream, &dir).await;
+    for (path, body) in [
+        (
+            "/api/v1/account/fanqie/recommend/channels",
+            json!({"cookie": FAKE_COOKIE}),
+        ),
+        (
+            "/api/v1/account/fanqie/recommend/series-feed",
+            json!({"cookie": FAKE_COOKIE, "cell_id": "123456789"}),
+        ),
+    ] {
+        let resp = dispatch(&server, &post(path, body)).await;
+        assert_eq!(resp.status, 200, "{path}");
+    }
+    let calls = upstream_calls(&upstream);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].method, "GET");
+    assert_eq!(calls[0].path, "/reading/bookapi/bookmall/tab/v");
+    assert_eq!(calls[0].header("cookie"), Some(FAKE_COOKIE));
+    assert!(calls[0].header("x-argus").is_some_and(|v| !v.is_empty()));
+    for needle in ["tab_type=16", "bottom_tab_type=7", "client_req_type=3"] {
+        assert!(calls[0].query.contains(needle), "channels query {needle}");
+    }
+    assert_eq!(calls[1].method, "GET");
+    assert_eq!(calls[1].path, "/reading/bookapi/bookmall/cell/change/v");
+    assert_eq!(calls[1].header("cookie"), Some(FAKE_COOKIE));
+    for needle in ["cell_id=123456789", "tab_type=16", "client_template=2"] {
+        assert!(
+            calls[1].query.contains(needle),
+            "series-feed query {needle}"
+        );
+    }
+    upstream.shutdown();
+}
+
+#[tokio::test]
 async fn validation_rejects_out_of_range_before_upstream() {
     let upstream = MockUpstream::start(|_| MockReply::json(json!({"code": 0}))).await;
     let dir = TempDir::new("account-write-400");
@@ -269,6 +306,21 @@ async fn validation_rejects_out_of_range_before_upstream() {
         (
             "/api/v1/account/fanqie/shelf/update",
             json!({"cookie": FAKE_COOKIE, "book_id": BOOK}),
+        ),
+        // shelf update with group_id only: live-verified ineffective
+        // (code=0 but lands ungrouped), refused locally
+        (
+            "/api/v1/account/fanqie/shelf/update",
+            json!({"cookie": FAKE_COOKIE, "book_id": BOOK, "group_id": "7"}),
+        ),
+        // series-feed recommend without cell_id / bad tab
+        (
+            "/api/v1/account/fanqie/recommend/series-feed",
+            json!({"cookie": FAKE_COOKIE}),
+        ),
+        (
+            "/api/v1/account/fanqie/recommend/channels",
+            json!({"cookie": FAKE_COOKIE, "tab_type": 777}),
         ),
         // progress index out of bounds
         (

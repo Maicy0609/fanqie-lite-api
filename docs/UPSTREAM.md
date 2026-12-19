@@ -325,13 +325,13 @@ committer 是 ch6vip；它来自 PR #457（作者 `baggioyfan`）。上游 PR #5
 | 独立维护 | `src/endpoints/comments.rs`、`src/endpoints/router.rs` | 新增段评正文 `paragraph_reviews` handler 与 `paragraphs/{para_id}/comments` 路由：直查 comment/list（group_type=15、comment_source=2、comment_type=1、server_channel=38、para_index=段落 ID，2026-12-13 真实验证 total 与 idea 计数一致）；旧 reviews/short-reviews 计数 map 不变；2026-12-19 comment/list 整面 110001 后新增 ugc idea/comment_list 自动回退（实测 code=0）；书评/剧评同日回退 ugc novel_comment/book（实测 code=0）。契约测试为本地独有 `tests/paragraph_reviews_contract.rs` | **有**：新增段评正文路由 |
 | 独立维护 | `src/endpoints/search.rs` | 新增 `search_predict` handler：上游 `GET /reading/bookapi/search/suggest/v?q=`（2026-12-13 候选试探命中，`predict/v` 均 500、`keyword` 参数名回 100103）；契约测试为本地独有 `tests/search_suggest_contract.rs` | **有**：`search/suggest` 由未实现变为可用 |
 | 独立维护 | `src/endpoints/router.rs` | `match_series` 新增保留段 `batch` → `series_batch`（批量剧集详情，转发官方 `multi_video_detail`）；此前 `series/batch` 被吞成 `series_id=batch` 落单条详情，上游回 100001。路由契约测试为本地独有 `tests/series_batch_contract.rs`（含 mock 上游钉住 POST 路径/body） | **有**：新增 `GET /api/v1/series/batch`；`series/{id}` 及子路由不变 |
-| 独立维护 | `src/dispatch.rs` | 实验性账号写（2026-12-18）：dispatch 新增账号实验路径分发（`account_write::Action::from_path` 命中后转 `account_write::handle`），与既有 account library/history 特殊路径并列；开关关时 handler 回 403。handler 本体为本地独有 `src/endpoints/account_write.rs`，契约测试为本地独有 `tests/account_write_contract.rs` | **有**：新增 6 条默认关闭的实验性账号路由（书架增删/分组、进度同步、评论发表、Cookie 个性化推荐） |
-| 独立维护 | `src/endpoints/mod.rs` | 实验性账号写：`Ctx` 新增 `experimental_account_write: AtomicBool` 与 `account_write_pacing_ms: u64` 字段，注册 `account_write` 模块 | 无（字段默认关/1000ms；开关由 fqapi-server 显式打开才生效） |
-| 独立维护 | `src/endpoints/shuqi/tests.rs` | 实验性账号写连带：测试构造 `Ctx` 时补 `experimental_account_write` / `account_write_pacing_ms` 字段 | 无（仅测试构造补字段） |
-| 独立维护 | `src/endpoints/video/unsigned_get_cap.rs` | 实验性账号写连带：测试构造 `Ctx` 时补 `experimental_account_write` / `account_write_pacing_ms` 字段 | 无（仅测试构造补字段） |
-| 独立维护 | `tests/common/mod.rs` | 实验性账号写连带：契约测试脚手架构造 `Ctx` 时补实验开关字段（默认关）与 `account_write_pacing_ms: 0`（契约测试关限速） | 无（仅测试脚手架补字段） |
+| 独立维护 | `src/dispatch.rs` | 账号写（2026-12-18）：dispatch 新增账号实验路径分发（`account_write::Action::from_path` 命中后转 `account_write::handle`），与既有 account library/history 特殊路径并列；开关关时 handler 回 403。handler 本体为本地独有 `src/endpoints/account_write.rs`，契约测试为本地独有 `tests/account_write_contract.rs` | **有**：新增默认关闭的账号路由（书架增删/分组、进度同步、评论发表、Cookie 个性化推荐三面，共 8 条） |
+| 独立维护 | `src/endpoints/mod.rs` | 账号写：`Ctx` 新增 `account_write: AtomicBool` 与 `account_write_pacing_ms: u64` 字段，注册 `account_write` 模块 | 无（字段默认关/1000ms；开关由 fqapi-server 显式打开才生效） |
+| 独立维护 | `src/endpoints/shuqi/tests.rs` | 账号写连带：测试构造 `Ctx` 时补 `account_write` / `account_write_pacing_ms` 字段 | 无（仅测试构造补字段） |
+| 独立维护 | `src/endpoints/video/unsigned_get_cap.rs` | 账号写连带：测试构造 `Ctx` 时补 `account_write` / `account_write_pacing_ms` 字段 | 无（仅测试构造补字段） |
+| 独立维护 | `tests/common/mod.rs` | 账号写连带：契约测试脚手架构造 `Ctx` 时补账号写开关字段（默认关）与 `account_write_pacing_ms: 0`（契约测试关限速） | 无（仅测试脚手架补字段） |
 | 独立维护 | `src/sign/abogus.rs`、`src/sign/gorgon.rs` | 签名向量测试（2026-12-19）：各抽一个确定性入口 `generate_a_bogus_at` / `generate_x_gorgon_at`（调用方供随机字节与时间戳），原入口改为薄包装；向量在本地独有 `tests/sign_vectors.rs`，SM3/RC4 为标准向量，组合输出为独立 Python 转写交叉算出的快照（自证强度与两处已知参考分歧见测试文件头注释） | 无（同输入同输出，随机/时间来源不变） |
-| 独立维护 | `src/runtime/mod.rs` | 实验性账号写连带：构造 `Ctx` 时补 `experimental_account_write`（默认关）与 `account_write_pacing_ms: 1000` 字段；fqapi-server 按 `--experimental-account-write` 置位 | 无（默认关；显式开启才放行实验路由） |
+| 独立维护 | `src/runtime/mod.rs` | 账号写连带：构造 `Ctx` 时补 `account_write`（默认关）与 `account_write_pacing_ms: 1000` 字段；fqapi-server 按 `--account-write` 置位 | 无（默认关；显式开启才放行账号路由） |
 | 独立维护 | `src/upstream/playback_routes.rs`、`src/upstream/mod.rs`、`tests/playback_recovery.rs` | 修负载敏感 flaky（2026-12-19）：播放门时钟新增测试专用确定性模式（每读一次前进 1ms，`use_deterministic_clock_for_tests`，生产永不启用），`reset_state_for_tests` 同步重定基；集成测试 `exclusive()` 显式启用。失败先后顺序保留（后失败时间戳更大），但冷却窗口不再随宿主机真实耗时过期 | 无（生产仍走真实单调时钟；仅测试进程内的门冷却判定改为确定性） |
 
 | 独立维护 | `src/sign/v5.rs`、`src/endpoints/video.rs`、`tests/playback_recovery.rs`、`tests/video_codec_gate.rs` | 短剧播放对齐 Novel Sound core +217（2026-12-19，预编译 core 字符串 diff + 反汇编逐字段实证）：V5 UA `com.phoenix.read/73932`→`74332`（与 query 版本 7.4.3.32/74332 对齐）；model 门 path `/novel/player/video_model/v1/`→`/novel/player/multi_video_model/v1/`，pooled 门 query `resolution`/`dpi` `1312*2848`/`480`→`1920*1080`/`280`（+217 中旧串消失、与 anon 门共用常量，强推断）；model 门请求体由单集形（`video_id`/`content_type: 1004`、`video_platform: 3`、`source: 9`、`from_video_id`）改为 mixed-map 形（`mixed_video_id_map: {"1004": [vid]}`、`video_platform: 1024`，保留 `device_level: 3`，无 `dr_scene`/`disable_video_relate_book`），mock/单测同步；第三轮续查：pooled 门签名全信封化（新增真 x-gorgon/x-argus/x-ladon，aid 8662、argus license、大写 stub、install_id 进 bean field 16），anon argus/ladon 假值换真值，pooled medusa 扩成 anon enhanced 形且 FLAGS 改零（anon 同步），model host 顺序对调 c 先 a 后（`src/upstream/playback_routes.rs` 同步） | **有**：model 两门改走 multi 路径与 mixed-map 请求体且尝试顺序对调，五门签名信封与 medusa 形态变化，V5 请求 UA 版本段变化 |
@@ -391,7 +391,7 @@ tests/playback_recovery.rs
 tests/video_codec_gate.rs
 ```
 
-（2026-12-18 实验性账号写新增偏离：`dispatch.rs` 路由实验性账号路径、
+（2026-12-18 账号写新增偏离：`dispatch.rs` 路由账号写路径、
 `endpoints/mod.rs` 的 Ctx 新增实验开关/限速字段，后三者仅 Ctx 构造补字段。）
 
 （`runtime/mod.rs` 在上游叫 `api/mod.rs`，所以它不出现在逐字节比对的 DIFF 里，
@@ -424,7 +424,7 @@ Phase 0 时 47 个源文件逐字节一致；Phase 2 之后 `server.rs` 与 `dev
 `server.rs` 的既有偏离，第 10 批重打了 `endpoints/video.rs` 的 `apply_cenc_index`。
 当时偏离文件仍是八个；随后 metrics 与技术债清理新增
 `upstream/mod.rs`、`upstream/playback_routes.rs`、`endpoints/base.rs` 三个 deviates，
-当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后实验性账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，短剧播放对齐（2026-12-19）新增 `sign/v5.rs` 与 2 个播放测试 deviates，签名向量测试（2026-12-19）新增 `sign/abogus.rs`、`sign/gorgon.rs` 2 个 deviates（仅抽确定性入口）与 1 个 local_only，当前 identical 84 / deviates 23 / local_only 11。
+当时为 10 个 deviates，另有改名后的 `runtime/mod.rs` 记为 local_only；独立维护阶段新增 `series/batch` 后 `endpoints/router.rs` 成为第 11 个 deviates（见 §3.3），新增段评正文后 `endpoints/comments.rs`、新增搜索联想后 `endpoints/search.rs` 先后成为 deviates，此后账号写（2026-12-18）新增 `dispatch.rs`、`endpoints/mod.rs` 等 5 个 deviates 与 2 个 local_only，短剧播放对齐（2026-12-19）新增 `sign/v5.rs` 与 2 个播放测试 deviates，签名向量测试（2026-12-19）新增 `sign/abogus.rs`、`sign/gorgon.rs` 2 个 deviates（仅抽确定性入口）与 1 个 local_only，当前 identical 84 / deviates 23 / local_only 11。
 ---
 
 ## 4. Phase 0 验证记录

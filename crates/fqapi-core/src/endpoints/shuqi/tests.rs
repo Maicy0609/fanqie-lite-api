@@ -58,7 +58,7 @@ async fn mock_ctx(delay_for: fn(&str) -> Duration) -> (Arc<Ctx>, Arc<Mutex<Vec<S
         cfg: Arc::new(Config::default()),
         src_dir: dir.to_string_lossy().into_owned(),
         filters: Arc::new(FilterManager::default()),
-        experimental_account_write: std::sync::atomic::AtomicBool::new(false),
+        account_write: std::sync::atomic::AtomicBool::new(false),
         account_write_pacing_ms: 1000,
         account_origin_override: None,
     };

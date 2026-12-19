@@ -26,17 +26,19 @@ Options:
   --gzip-json              gzip JSON over 256 bytes when the client accepts it
   --no-account-routes      Refuse /api/v1/account/* with 403 (routes are on by
                            default and forward a user's upstream cookie)
-  --experimental-account-write
-                           EXPERIMENTAL, default off: enable account write
-                           routes (shelf add/delete/update, progress sync,
-                           comment add) and cookie-personalized recommend.
-                           These modify the user's Fanqie account.
+  --account-write          Default off: enable account write routes
+                           (shelf add/delete/update, progress sync,
+                           comment add) and cookie-personalized recommend
+                           (homepage/channels/series-feed). These modify
+                           the user's Fanqie account. Alias:
+                           --experimental-account-write (legacy name).
   -h, --help               Show this help
 
 Environment (tokens/CORS merge with flags; other values fill gaps):
   FQ_DATA_DIR  FQ_LISTEN  FQ_API_TOKENS  FQ_ANONYMOUS_READ
   FQ_MAX_CONCURRENCY  FQ_TIMEOUT_SECS  FQ_CORS_ORIGINS  FQ_UPSTREAM_ORIGIN
-  FQ_PRETTY_JSON  FQ_GZIP_JSON  FQ_ACCOUNT_ROUTES  FQ_EXPERIMENTAL_ACCOUNT_WRITE
+  FQ_PRETTY_JSON  FQ_GZIP_JSON  FQ_ACCOUNT_ROUTES  FQ_ACCOUNT_WRITE
+  (legacy alias FQ_EXPERIMENTAL_ACCOUNT_WRITE)
 ";
 
 #[derive(Debug, Clone)]
@@ -64,9 +66,9 @@ pub struct Config {
     /// On by default for compatibility; operators who do not need account
     /// capture should turn it off (`--no-account-routes` / `FQ_ACCOUNT_ROUTES=0`).
     pub account_routes: bool,
-    /// Experimental account writes. Default off; also requires account
-    /// routes to be enabled.
-    pub experimental_account_write: bool,
+    /// Account writes. Default off (opt-in: they modify the user's
+    /// account); also requires account routes to be enabled.
+    pub account_write: bool,
 }
 
 pub enum ParseOutcome {
@@ -95,7 +97,7 @@ pub fn parse_from(
     let mut pretty_json = false;
     let mut gzip_json = false;
     let mut account_routes = true;
-    let mut experimental_account_write = false;
+    let mut account_write = false;
 
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -127,7 +129,7 @@ pub fn parse_from(
             "--pretty-json" => pretty_json = true,
             "--gzip-json" => gzip_json = true,
             "--no-account-routes" => account_routes = false,
-            "--experimental-account-write" => experimental_account_write = true,
+            "--account-write" | "--experimental-account-write" => account_write = true,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -167,11 +169,12 @@ pub fn parse_from(
             }
         }
     }
-    if !experimental_account_write {
-        experimental_account_write = matches!(
-            env("FQ_EXPERIMENTAL_ACCOUNT_WRITE").as_deref(),
-            Some("1" | "true")
-        );
+    if !account_write {
+        account_write = matches!(env("FQ_ACCOUNT_WRITE").as_deref(), Some("1" | "true"))
+            || matches!(
+                env("FQ_EXPERIMENTAL_ACCOUNT_WRITE").as_deref(),
+                Some("1" | "true")
+            );
     }
     if let Some(raw) = env("FQ_CORS_ORIGINS") {
         push_list(&mut cors_origins, &raw);
@@ -217,7 +220,7 @@ pub fn parse_from(
         pretty_json,
         gzip_json,
         account_routes,
-        experimental_account_write,
+        account_write,
     })))
 }
 
@@ -288,22 +291,28 @@ mod tests {
     }
 
     #[test]
-    fn experimental_account_write_is_opt_in_only() {
-        assert!(!run(&[], &[]).expect("defaults").experimental_account_write);
+    fn account_write_is_opt_in_only() {
+        assert!(!run(&[], &[]).expect("defaults").account_write);
         assert!(
             run(&["--experimental-account-write"], &[])
                 .expect("flag")
-                .experimental_account_write
+                .account_write
         );
         assert!(
             run(&[], &[("FQ_EXPERIMENTAL_ACCOUNT_WRITE", "1")])
                 .expect("env")
-                .experimental_account_write
+                .account_write
+        );
+        assert!(run(&["--account-write"], &[]).expect("flag").account_write);
+        assert!(
+            run(&[], &[("FQ_ACCOUNT_WRITE", "1")])
+                .expect("env")
+                .account_write
         );
         assert!(
             !run(&[], &[("FQ_EXPERIMENTAL_ACCOUNT_WRITE", "yes")])
                 .expect("env")
-                .experimental_account_write
+                .account_write
         );
     }
 

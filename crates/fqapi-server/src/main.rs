@@ -75,10 +75,10 @@ async fn run() -> Result<(), String> {
     .await?;
 
     let server = runtime::server().await.ok_or("the core did not start")?;
-    if cfg.experimental_account_write && cfg.account_routes {
+    if cfg.account_write && cfg.account_routes {
         server
             .ctx
-            .experimental_account_write
+            .account_write
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
     if migrate_pool {
@@ -117,13 +117,13 @@ async fn run() -> Result<(), String> {
     } else {
         eprintln!("  account routes: disabled");
     }
-    if cfg.experimental_account_write && cfg.account_routes {
+    if cfg.account_write && cfg.account_routes {
         eprintln!(
-            "  EXPERIMENTAL account write: ENABLED — shelf/progress/comment writes \
-             modify the user's Fanqie account; recipes are third-party and unverified"
+            "  account write: ENABLED — shelf/progress/comment writes modify \
+             the user's Fanqie account"
         );
     } else {
-        eprintln!("  experimental account write: disabled (default)");
+        eprintln!("  account write: disabled (default)");
     }
 
     axum::serve(listener, app)
@@ -239,7 +239,7 @@ mod tests {
             pretty_json: false,
             gzip_json: false,
             account_routes: true,
-            experimental_account_write: false,
+            account_write: false,
         }
     }
 

@@ -123,11 +123,11 @@ pub struct Ctx {
     pub src_dir: String,
     pub filters: Arc<FilterManager>,
     /// Experimental account writes + cookie recommendation. Default off;
-    /// the public server flips it only via `--experimental-account-write`.
-    pub experimental_account_write: std::sync::atomic::AtomicBool,
-    /// Minimum gap between experimental account writes (ms); tests set 0.
+    /// the public server flips it only via `--account-write`.
+    pub account_write: std::sync::atomic::AtomicBool,
+    /// Minimum gap between account writes (ms); tests set 0.
     pub account_write_pacing_ms: u64,
-    /// Offline test seam for the experimental account routes only (mock
+    /// Offline test seam for the account routes only (mock
     /// upstream origin). Existing account reads stay fixed-origin.
     pub account_origin_override: Option<String>,
 }

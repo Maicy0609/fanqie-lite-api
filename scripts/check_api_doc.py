@@ -71,7 +71,7 @@ ROUTE_REQUIRED = {
     ("GET", "/api/v1/search/suggest"): {"q"},
     ("POST", "/api/v1/account/fanqie/shelf/add"): {"cookie", "book_id"},
     ("POST", "/api/v1/account/fanqie/shelf/delete"): {"cookie", "book_id"},
-    ("POST", "/api/v1/account/fanqie/shelf/update"): {"cookie", "book_id"},
+    ("POST", "/api/v1/account/fanqie/shelf/update"): {"cookie", "book_id", "group_name"},
     ("POST", "/api/v1/account/fanqie/progress/update"): {
         "cookie",
         "book_id",
@@ -87,6 +87,8 @@ ROUTE_REQUIRED = {
         "commit_source",
     },
     ("POST", "/api/v1/account/fanqie/recommend"): {"cookie"},
+    ("POST", "/api/v1/account/fanqie/recommend/channels"): {"cookie"},
+    ("POST", "/api/v1/account/fanqie/recommend/series-feed"): {"cookie", "cell_id"},
     ("POST", "/api/v1/account/fanqie/history"): {
         "cookie",
         "offset",

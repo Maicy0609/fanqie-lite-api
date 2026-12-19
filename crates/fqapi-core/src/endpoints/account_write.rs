@@ -1,8 +1,8 @@
-//! Experimental account writes (default off) and cookie-personalized
-//! recommendation. Recipes come from third-party public projects
-//! (docs/ACCOUNT-WRITE-API.md); nothing here was live-verified for writes.
-//! The cookie arrives in the POST body, is forwarded once, and is never
-//! logged or echoed.
+//! Account writes (opt-in, default off) and cookie-personalized
+//! recommendation. Shelf add/delete/update and progress sync were
+//! live-verified against a real account on 2026-12-19 and restored;
+//! comment add still has no verified enum recipe. The cookie arrives
+//! in the POST body, is forwarded once, and is never logged or echoed.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -26,6 +26,8 @@ pub enum Action {
     ProgressUpdate,
     CommentAdd,
     Recommend,
+    RecommendChannels,
+    RecommendSeriesFeed,
 }
 
 impl Action {
@@ -37,6 +39,8 @@ impl Action {
             "/api/v1/account/fanqie/progress/update" => Self::ProgressUpdate,
             "/api/v1/account/fanqie/comments/add" => Self::CommentAdd,
             "/api/v1/account/fanqie/recommend" => Self::Recommend,
+            "/api/v1/account/fanqie/recommend/channels" => Self::RecommendChannels,
+            "/api/v1/account/fanqie/recommend/series-feed" => Self::RecommendSeriesFeed,
             _ => return None,
         })
     }
@@ -48,6 +52,8 @@ impl Action {
             Self::ProgressUpdate => "progress_update",
             Self::CommentAdd => "comment_add",
             Self::Recommend => "recommend",
+            Self::RecommendChannels => "recommend_channels",
+            Self::RecommendSeriesFeed => "recommend_series_feed",
         }
     }
 }
@@ -71,6 +77,7 @@ struct AccountWriteRequest {
     tab_type: Option<u32>,
     tab_index: Option<u32>,
     offset: Option<u32>,
+    cell_id: Option<String>,
 }
 
 fn response(status: u16, payload: Value) -> Response {
@@ -197,19 +204,23 @@ fn build_call(
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            if group_id.is_none() && group_name.is_none() {
-                return Err(failure(400, "group_id 与 group_name 至少给一个"));
-            }
-            if group_name.is_some_and(|s| s.chars().count() > 32) {
+            // Live-verified 2026-12-19: group_id alone returns code=0 but
+            // the book lands ungrouped; group_name is what actually moves
+            // it (group_id+group_name also works). Require the name.
+            let Some(group_name) = group_name else {
+                return Err(failure(
+                    400,
+                    "group_name 必填（实测只带 group_id 返回 code=0 但落入未分组）",
+                ));
+            };
+            if group_name.chars().count() > 32 {
                 return Err(failure(400, "group_name 过长"));
             }
             let mut entry = json!({"book_id":id.to_string(),"book_type":0,"modify_time":now_ms});
             if let Some(g) = group_id {
                 entry["group_id"] = json!(g.to_string());
             }
-            if let Some(n) = group_name {
-                entry["group_name"] = json!(n);
-            }
+            entry["group_name"] = json!(group_name);
             Ok(UpstreamCall {
                 method: "POST",
                 url: format!("{web_origin}/reading/bookapi/bookshelf/update/v:version/?aid=1967&iid=0&version_code=57700"),
@@ -419,17 +430,168 @@ fn build_call(
                 body: None,
             })
         }
+        Action::RecommendChannels => {
+            // Read-only. Mirrors the channel_tabs handler exactly; the
+            // Cookie header is the only added variable. Measured
+            // 2026-12-19: channels cross-condition Jaccard 0.026.
+            let tab_type = input.tab_type.unwrap_or(16);
+            if !matches!(tab_type, 2 | 5 | 8 | 9 | 11 | 16 | 24) {
+                return Err(failure(400, "推荐参数超出官方客户端正常范围"));
+            }
+            let (device_id, install_id) = device.unwrap_or(("0", "0"));
+            let mut p =
+                crate::endpoints::Params::from_pairs(crate::endpoints::base::reading724_params());
+            p.set("device_id", device_id);
+            p.set("iid", install_id);
+            for (k, v) in [
+                ("last_tab_type", "-1"),
+                ("client_template", "0"),
+                ("bottom_tab_type", "7"),
+                ("landing_bottom_tab_type", "0"),
+                ("client_req_type", "3"),
+                ("app_mode", "0"),
+                ("classic_tab_style", "v3"),
+                ("lore_tab_style", "v5"),
+                ("migration_top_tab_enable", "false"),
+                ("auth_aweme", "false"),
+                ("auth_backward", "true"),
+                ("cold_start_is_double_gd", "false"),
+                ("after_genre_preference_popup", "0"),
+                ("first_use_category_select", "false"),
+                ("current_name", ""),
+                ("book_id", "0"),
+                ("last_tab_index", "0"),
+                ("enable_search_box_collapse", "false"),
+                ("top_tab_extra", ""),
+            ] {
+                p.set(k, v);
+            }
+            p.set("tab_type", tab_type.to_string());
+            Ok(signed_get(
+                app_origin,
+                "/reading/bookapi/bookmall/tab/v",
+                &p,
+                cookie,
+            ))
+        }
+        Action::RecommendSeriesFeed => {
+            // Read-only. Mirrors the series_feed handler's parameter bag;
+            // cell_id comes from a homepage/channels cell. Measured
+            // 2026-12-19: same-cell cross-condition Jaccard 0.067.
+            let cell_id = numeric(input.cell_id.as_deref())
+                .ok_or_else(|| failure(400, "cell_id 必须是数字 id"))?;
+            let tab_type = input.tab_type.unwrap_or(16);
+            let offset = input.offset.unwrap_or(0);
+            if !matches!(tab_type, 2 | 5 | 8 | 9 | 11 | 16 | 24) || offset > 1000 {
+                return Err(failure(400, "推荐参数超出官方客户端正常范围"));
+            }
+            let (device_id, install_id) = device.unwrap_or(("0", "0"));
+            let mut p =
+                crate::endpoints::Params::from_pairs(crate::endpoints::base::reading724_params());
+            p.set("device_id", device_id);
+            p.set("iid", install_id);
+            p.set("cell_id", cell_id.to_string());
+            for (k, v) in [
+                ("last_search_query_from_rec", "false"),
+                ("ClickedContent", ""),
+                ("client_template", "2"),
+                ("last_tab_index", "0"),
+                ("screen_width_px", "1281"),
+                ("classic_tab_style", "v3"),
+                ("first_use_category_select", "false"),
+                ("last_session_video_tab_type", "0"),
+                ("current_name", ""),
+                ("disable_digg_stat", "false"),
+                ("ecom_refresh_type", "0"),
+                ("pad_column_cover", "0"),
+                ("last_tab_type", "0"),
+                ("req_rank_category_id", "0"),
+                ("video_tab_cold_start", "0"),
+                ("video_type_preferences_str", "[]"),
+                ("auth_aweme", "false"),
+                ("cold_start_is_double_gd", "false"),
+                ("page_entry_time", "0"),
+                ("cold_start_session", "1"),
+                ("tab_index", "0"),
+                ("lore_tab_style", "v5"),
+                ("device_level", "3"),
+                ("unlimited_short_series_change_type", "0"),
+                ("unlimited_selector_change_type", "2"),
+                ("book_id", "0"),
+                ("ecom_impression_start_time", "0"),
+                ("enable_search_box_collapse", "false"),
+                ("landing_bottom_tab_type", "0"),
+                ("bottom_tab_type", "0"),
+                ("top_tab_extra", ""),
+                ("migration_top_tab_enable", "false"),
+                ("auth_backward", "true"),
+                ("pad_column_detail", "0"),
+                ("after_genre_preference_popup", "0"),
+                ("client_req_type", "2"),
+                ("req_rank_algo", "101"),
+                ("unlimited_short_series_next_offset", "0"),
+                ("normal_session_cnt_in_day", "6"),
+                ("cold_start_session_cnt_in_day", "2"),
+                ("sys_mini_window", "1"),
+                ("app_mini_window", "0"),
+                ("har_status", "0"),
+                ("cold_start_session_cnt_in_life", "2"),
+                ("charging", "0"),
+                ("normal_session_cnt_in_life", "6"),
+                ("is_power_save_mode", "0"),
+                ("app_dark_mode", "0"),
+                ("screen_brightness", "36"),
+                ("battery_pct", "10"),
+                ("down_speed", "51430"),
+                ("sys_dark_mode", "0"),
+                ("font_scale", "100"),
+                ("network_type", "4"),
+                ("current_volume", "0"),
+            ] {
+                p.set(k, v);
+            }
+            p.set("tab_type", tab_type.to_string());
+            p.set("offset", offset.to_string());
+            Ok(signed_get(
+                app_origin,
+                "/reading/bookapi/bookmall/cell/change/v",
+                &p,
+                cookie,
+            ))
+        }
+    }
+}
+
+/// Signed read-only GET with the account Cookie as the only added
+/// variable over the public handler's parameter bag.
+fn signed_get(
+    app_origin: &str,
+    path: &str,
+    params: &crate::endpoints::Params,
+    cookie: &str,
+) -> UpstreamCall {
+    let query = params.encoded();
+    let mut headers = vec![
+        (
+            "User-Agent".into(),
+            crate::endpoints::base::UA_DRAGON.into(),
+        ),
+        ("Cookie".into(), cookie.to_owned()),
+    ];
+    headers.extend(Manager::new().generate_headers(&query, None));
+    UpstreamCall {
+        method: "GET",
+        url: format!("{app_origin}{path}?{query}"),
+        headers,
+        body: None,
     }
 }
 
 pub async fn handle(ctx: &Ctx, req: &Request, action: Action) -> Response {
-    if !ctx
-        .experimental_account_write
-        .load(std::sync::atomic::Ordering::SeqCst)
-    {
+    if !ctx.account_write.load(std::sync::atomic::Ordering::SeqCst) {
         return failure(
             403,
-            "experimental account write is disabled (start with --experimental-account-write)",
+            "account write is disabled (start with --account-write)",
         );
     }
     if req.method != "POST" {
@@ -438,16 +600,22 @@ pub async fn handle(ctx: &Ctx, req: &Request, action: Action) -> Response {
         return r;
     }
     if req.body.len() > crate::dispatch::ACCOUNT_REQUEST_BODY_LIMIT || !req.query.is_empty() {
-        return failure(400, "账号实验接口参数无效或过长");
+        return failure(400, "账号接口参数无效或过长");
     }
     let input: AccountWriteRequest = match serde_json::from_slice(&req.body) {
         Ok(v) => v,
-        Err(_) => return failure(400, "账号实验接口参数无效"),
+        Err(_) => return failure(400, "账号接口参数无效"),
     };
     if !valid_cookie(input.cookie.trim()) {
         return failure(400, "未取得有效登录态，请重新在官方页面登录");
     }
-    let device = if matches!(action, Action::CommentAdd | Action::Recommend) {
+    let device = if matches!(
+        action,
+        Action::CommentAdd
+            | Action::Recommend
+            | Action::RecommendChannels
+            | Action::RecommendSeriesFeed
+    ) {
         match ctx.pool.get().await {
             Ok(d) => Some((d.device_id.clone(), d.install_id.clone())),
             Err(_) => return failure(503, "评论所需设备不可用"),
@@ -514,7 +682,7 @@ pub async fn handle(ctx: &Ctx, req: &Request, action: Action) -> Response {
         Err(_) => {
             return response(
                 200,
-                json!({"code":0,"action":action.name(),"experimental":true,
+                json!({"code":0,"action":action.name(),
                        "upstream_status":0,"payload":null,"error":"无法连接番茄上游"}),
             )
         }
@@ -524,7 +692,7 @@ pub async fn handle(ctx: &Ctx, req: &Request, action: Action) -> Response {
         Err(_) => {
             return response(
                 200,
-                json!({"code":0,"action":action.name(),"experimental":true,
+                json!({"code":0,"action":action.name(),
                        "upstream_status":upstream.status,"payload":null,
                        "error":"番茄响应不是受支持的 JSON 数据"}),
             )
@@ -532,7 +700,7 @@ pub async fn handle(ctx: &Ctx, req: &Request, action: Action) -> Response {
     };
     let resp = response(
         200,
-        json!({"code":0,"action":action.name(),"experimental":true,
+        json!({"code":0,"action":action.name(),
                "upstream_status":upstream.status,"payload":payload}),
     );
     drop(gate); // serialization covers the whole upstream call
