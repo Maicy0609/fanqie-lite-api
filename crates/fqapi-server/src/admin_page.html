@@ -80,6 +80,12 @@
   #login-form { display: flex; gap: 8px; margin-top: 12px; }
   #login-form input { flex: 1; }
   #token-form { display: flex; gap: 8px; margin-bottom: 10px; }
+  #cookie-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  #cookie-form textarea {
+    font: inherit; padding: 7px 10px; border-radius: 6px; resize: vertical;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px;
+  }
   #token-form input { flex: 1; }
   .empty { color: var(--muted); padding: 12px; }
   @media (max-width: 560px) {
@@ -138,6 +144,34 @@
         <tbody id="tokens"></tbody>
       </table>
       <p class="hint">令牌以明文显示（本页已登录）。启动参数提供的令牌不能在这里删除——它是令牌全部被误删后的退路。</p>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>番茄 Cookie（账号功能）</h2>
+        <span class="spacer"></span>
+        <span id="cookie-status" class="pill">未保存</span>
+      </div>
+      <p class="hint">
+        本服务跑在你自己的设备上、不向外提供服务，Cookie 可以安全存在本地：
+        保存后以 pool key 加密落盘（<code>cookie.enc</code>），页面永不回显。
+        账号路由请求体没带 Cookie 时自动使用已保存的；带了则以请求体为准。
+      </p>
+      <p class="hint">
+        获取：浏览器打开 <a href="https://fanqienovel.com" target="_blank" rel="noreferrer">fanqienovel.com</a>
+        登录 → F12 打开 DevTools → Application（应用）→ Cookies → fanqienovel.com，
+        复制整串（须含 <code>sessionid</code> 与 <code>passport_csrf_token</code>；
+        网页版 Cookie 实测可用于书架/进度/个性化/段评发表全部账号功能）。
+        也可直接粘贴请求头里的 <code>Cookie: ...</code> 整行。
+      </p>
+      <form id="cookie-form">
+        <textarea id="cookie-input" rows="3" placeholder="粘贴 Cookie 整串" autocomplete="off" spellcheck="false"></textarea>
+        <div>
+          <button class="primary" type="submit">保存</button>
+          <button id="cookie-remove" type="button">删除已保存</button>
+        </div>
+      </form>
+      <p id="cookie-error" class="error" hidden></p>
     </section>
 
     <section>
@@ -265,6 +299,18 @@
       tokenRows.append(row);
     }
 
+    const cookie = state.cookie || {};
+    const cookieStatus = $("cookie-status");
+    if (cookie.stored) {
+      cookieStatus.textContent = cookie.has_csrf
+        ? "已保存（含 CSRF，账号写可用）"
+        : "已保存（缺 CSRF，书架写不可用）";
+      cookieStatus.className = cookie.has_csrf ? "pill ok" : "pill bad";
+    } else {
+      cookieStatus.textContent = "未保存";
+      cookieStatus.className = "pill";
+    }
+
     const historyRows = $("history");
     historyRows.replaceChildren();
     const history = state.history || [];
@@ -348,6 +394,22 @@
       $("new-token").value = "";
       load();
     }
+  });
+
+  $("cookie-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const raw = $("cookie-input").value.trim();
+    if (!raw) return;
+    $("cookie-error").hidden = true;
+    if (await postJson("/admin/api/cookie", { cookie: raw })) {
+      $("cookie-input").value = "";
+      load();
+    }
+  });
+
+  $("cookie-remove").addEventListener("click", async () => {
+    if (!confirm("删除已保存的 Cookie？账号路由将恢复为请求体自带。")) return;
+    if (await postJson("/admin/api/cookie/remove", {})) load();
   });
 
   load();

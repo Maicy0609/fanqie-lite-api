@@ -13,6 +13,7 @@
 |---|---|---|
 | `<data-dir>/pool.key` | 设备池主密钥，32 字节的十六进制（64 字符）；Unix 下以 `0600` 创建，外部注入时可不存在 | 与加密池成对 |
 | `<data-dir>/config/device_pool.json` | 设备池；首次保存后出现，有密钥时整体加密写入 | 与密钥成对 |
+| `<data-dir>/cookie.enc` | 管理页保存的番茄 Cookie，pool key 加密（AES-256-CBC+HMAC）；Unix 下 `0600`，与 `pool.key` 成对才可解 | 要保留已保存 Cookie 时是 |
 | `<data-dir>/tokens.json` | 管理页添加的运行时 token，明文 JSON；Unix 下 `0600` | 要保留运行时 token 时是 |
 | `<data-dir>/config/config.json` | 首次启动种子化的配置；自定义 `upstream` 身份后影响注册 | 自定义过则建议是 |
 | `<data-dir>/config/filter.json` | 首次启动种子化的过滤器配置 | 自定义过则建议是 |

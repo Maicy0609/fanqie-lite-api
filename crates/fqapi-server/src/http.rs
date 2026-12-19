@@ -61,6 +61,9 @@ pub struct AppState {
     pub account_write: bool,
     /// Brute-force guard for the admin login endpoint.
     pub login_guard: Arc<crate::admin::LoginGuard>,
+    /// Operator's locally stored Fanqie cookie (encrypted at rest);
+    /// fallback for account routes whose body carries none.
+    pub cookie_store: Arc<crate::cookie_store::CookieStore>,
 }
 
 impl AppState {
@@ -82,6 +85,7 @@ impl AppState {
             account_routes: cfg.account_routes,
             account_write: cfg.account_write,
             login_guard: Arc::new(crate::admin::LoginGuard::default()),
+            cookie_store: Arc::new(crate::cookie_store::CookieStore::load(&cfg.data_dir)),
         }
     }
 }
@@ -172,6 +176,34 @@ async fn log_access(
     response
 }
 
+/// Account routes take the cookie from the POST body. When the operator
+/// stored one locally (admin page) and the body carries none, fill it in
+/// server-side so clients do not have to hold the credential at all. A
+/// body cookie always wins; non-account paths are untouched.
+fn inject_stored_cookie(state: &AppState, path: &str, body: Vec<u8>) -> Vec<u8> {
+    if !path.starts_with("/api/v1/account/") {
+        return body;
+    }
+    let Some(stored) = state.cookie_store.cookie() else {
+        return body;
+    };
+    let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return body;
+    };
+    let Some(obj) = value.as_object_mut() else {
+        return body;
+    };
+    let has_cookie = obj
+        .get("cookie")
+        .and_then(|c| c.as_str())
+        .is_some_and(|c| !c.trim().is_empty());
+    if has_cookie {
+        return body;
+    }
+    obj.insert("cookie".to_string(), serde_json::Value::String(stored));
+    serde_json::to_vec(&value).unwrap_or(body)
+}
+
 fn iso_utc_now() -> String {
     fqapi_core::timeutil::format_unix(fqapi_core::timeutil::now_secs()).replacen(' ', "T", 1)
 }
@@ -194,6 +226,7 @@ async fn dispatch_handler(State(state): State<AppState>, request: Request) -> Re
         Err(_) => return json_error(StatusCode::PAYLOAD_TOO_LARGE, "request body too large"),
     };
 
+    let body = inject_stored_cookie(&state, parts.uri.path(), body);
     let core_request = dispatch::Request {
         method: parts.method.to_string(),
         path: parts.uri.path().to_string(),

@@ -97,6 +97,8 @@ pub fn router() -> Router<AppState> {
         .route("/admin/api/tokens", post(add_token))
         .route("/admin/api/tokens/remove", post(remove_token))
         .route("/admin/api/devices/refill", post(refill))
+        .route("/admin/api/cookie", post(save_cookie))
+        .route("/admin/api/cookie/remove", post(remove_cookie))
 }
 
 async fn page() -> Response {
@@ -191,6 +193,7 @@ async fn state(State(state): State<AppState>, request: Request) -> Response {
         "tokens": tokens,
         "cache": { "files": cache_files, "bytes": cache_bytes },
         "history": state.history.as_json(HISTORY_ROWS),
+        "cookie": cookie_status_json(&state),
     }))
     .into_response()
 }
@@ -218,6 +221,49 @@ async fn remove_token(State(state): State<AppState>, request: Request) -> Respon
             Err(message) => json_error(StatusCode::BAD_REQUEST, &message),
         },
         Err((status, message)) => json_error(status, message),
+    }
+}
+
+fn cookie_status_json(state: &AppState) -> serde_json::Value {
+    let status = state.cookie_store.status();
+    json!({
+        "stored": status.stored,
+        "has_session": status.has_session,
+        "has_csrf": status.has_csrf,
+        "saved_at": status.saved_at,
+    })
+}
+
+/// Stores the operator's Fanqie web cookie, encrypted at rest. The value
+/// is never returned; only presence/shape status is.
+async fn save_cookie(State(state): State<AppState>, request: Request) -> Response {
+    if !session_valid(&state, &request) {
+        return json_error(StatusCode::UNAUTHORIZED, "需要先登录");
+    }
+    let Ok(body) = axum::body::to_bytes(request.into_body(), 16 * 1024).await else {
+        return json_error(StatusCode::BAD_REQUEST, "请求体过大");
+    };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return json_error(StatusCode::BAD_REQUEST, "请求体不是 JSON");
+    };
+    let raw = value.get("cookie").and_then(|c| c.as_str()).unwrap_or("");
+    match state.cookie_store.save(raw) {
+        Ok(_) => {
+            axum::Json(json!({ "ok": true, "cookie": cookie_status_json(&state) })).into_response()
+        }
+        Err(message) => json_error(StatusCode::BAD_REQUEST, &message),
+    }
+}
+
+async fn remove_cookie(State(state): State<AppState>, request: Request) -> Response {
+    if !session_valid(&state, &request) {
+        return json_error(StatusCode::UNAUTHORIZED, "需要先登录");
+    }
+    match state.cookie_store.clear() {
+        Ok(()) => {
+            axum::Json(json!({ "ok": true, "cookie": cookie_status_json(&state) })).into_response()
+        }
+        Err(message) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &message),
     }
 }
 

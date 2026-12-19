@@ -100,15 +100,18 @@ curl -s -H "Authorization: Bearer $T" \
 本服务定位**用户自己设备自托管**，不向外提供服务；Cookie 只在你自己的设备与
 上游之间流转，可以安全存在本地，但仍按凭据保护（不要提交进仓库、不要贴进日志/issue）。
 
-- **网站版 Cookie**（书架增删/分组、进度同步）：浏览器登录 fanqienovel.com 后，
-  DevTools → Application → Cookies 复制整串，须含 `sessionid` 与
-  `passport_csrf_token`。写接口 CSRF 头名是 `x-tt-passport-csrf-token`
+- **网页版 Cookie 通吃**：浏览器登录 fanqienovel.com 后，DevTools →
+  Application → Cookies 复制整串（须含 `sessionid` 与
+  `passport_csrf_token`），实测可用于书架/进度/个性化/段评发表全部账号功能，
+  不需要另一套 App 凭证。写接口 CSRF 头名是 `x-tt-passport-csrf-token`
   （服务端自动提取；`x-secsdk-csrf-token` 单独或双头并存均 403）。
-- **App 版 Cookie**（个性化推荐、段评发表）：含 `sessionid`/`sessionid_ss`/`sid_tt`
-  任一非空即可；未必带 `passport_csrf_token`，不能替代网站版做书架写。
-- Cookie 只走账号路由的 POST body，服务端不落盘、不进日志；账号写与个性化
-  默认关闭，须 `--account-write` 显式开启。细节见
-  [`docs/ACCOUNT-WRITE-API.md`](docs/ACCOUNT-WRITE-API.md)。
+- **引导填入**：打开管理页 `/admin` 登录，页面「番茄 Cookie」区有获取步骤，
+  粘贴整串（或请求头 `Cookie: ...` 整行）保存即可。保存后以 pool key
+  加密落盘 `<data-dir>/cookie.enc`（Unix `0600`），管理页永不回显、只显示
+  是否已保存/是否含 CSRF；可随时删除。
+- 账号路由请求体没带 Cookie 时自动使用已保存的，带了则以请求体为准；
+  Cookie 不进日志。账号写与个性化默认关闭，须 `--account-write` 显式开启。
+  细节见 [`docs/ACCOUNT-WRITE-API.md`](docs/ACCOUNT-WRITE-API.md)。
 
 ### 数据目录
 
@@ -119,6 +122,7 @@ data/
 ├─ config/device_pool.json  # 设备池；首次保存后出现，有密钥时 AES-256-CBC + HMAC-SHA256 加密
 ├─ pool.key                 # 池加密密钥（64 hex 字符；外部注入时可不存在）
 ├─ tokens.json              # 管理页添加的运行时令牌（明文 JSON；启动参数令牌不落盘）
+├─ cookie.enc               # 管理页保存的番茄 Cookie（pool key 加密；未保存时不存在）
 ├─ src/                     # 媒体缓存及 .cachefmt-v2* 迁移标记
 ├─ rust.log                 # 核心日志，1 MiB 轮转
 └─ rust.log.1               # 上一份核心日志（轮转后出现）
