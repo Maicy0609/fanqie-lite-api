@@ -38,6 +38,25 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), String> {
+    // `login` subcommand: capture the web cookie via a dedicated browser
+    // window + CDP, store it encrypted, and exit without serving.
+    let mut argv = std::env::args().skip(1);
+    if argv.next().as_deref() == Some("login") {
+        let opts = fqapi_server::cdp_login::parse_login_args(argv, |key| std::env::var(key).ok())?;
+        std::fs::create_dir_all(&opts.data_dir)
+            .map_err(|e| format!("create {}: {e}", opts.data_dir.display()))?;
+        let pool_path = opts.data_dir.join("config").join("device_pool.json");
+        let pool_key = poolkey::load_or_create(
+            &opts.data_dir,
+            &pool_path,
+            std::env::var("FQ_POOL_KEY").ok(),
+        )?;
+        runtime::set_device_pool_key(pool_key.to_vec())?;
+        let message = fqapi_server::cdp_login::run_login(&opts)?;
+        println!("{message}");
+        return Ok(());
+    }
+
     let cfg = match config::parse()? {
         ParseOutcome::Help => {
             print!("{}", config::USAGE);

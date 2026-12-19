@@ -158,7 +158,18 @@
         账号路由请求体没带 Cookie 时自动使用已保存的；带了则以请求体为准。
       </p>
       <p class="hint">
-        获取：浏览器打开 <a href="https://fanqienovel.com" target="_blank" rel="noreferrer">fanqienovel.com</a>
+        推荐：点「扫码登录」，后端在本机 Chrome/Edge 以独立 profile 打开
+        fanqienovel.com，在网页登录页扫码（或输密码）即可，检测到登录态后
+        自动加密保存并关闭窗口；进度看上方状态（页面每 5 秒刷新）。
+        「静默续期」无头重开同一 profile 刷新 Cookie。找不到浏览器时用
+        <code>FQ_BROWSER</code> 指定路径，或用下方手动粘贴兜底。
+      </p>
+      <div>
+        <button class="primary" id="cookie-login" type="button">扫码登录</button>
+        <button id="cookie-renew" type="button">静默续期</button>
+      </div>
+      <p class="hint">
+        手动获取：浏览器打开 <a href="https://fanqienovel.com" target="_blank" rel="noreferrer">fanqienovel.com</a>
         登录 → F12 打开 DevTools → Application（应用）→ Cookies → fanqienovel.com，
         复制整串（须含 <code>sessionid</code> 与 <code>passport_csrf_token</code>；
         网页版 Cookie 实测可用于书架/进度/个性化/段评发表全部账号功能）。
@@ -301,7 +312,16 @@
 
     const cookie = state.cookie || {};
     const cookieStatus = $("cookie-status");
-    if (cookie.stored) {
+    const login = cookie.login || {};
+    $("cookie-login").disabled = login.state === "running";
+    $("cookie-renew").disabled = login.state === "running";
+    if (login.state === "running") {
+      cookieStatus.textContent = "登录捕获中…请在打开的浏览器窗口完成登录";
+      cookieStatus.className = "pill";
+    } else if (login.state === "failed") {
+      cookieStatus.textContent = "登录捕获失败：" + (login.message || "");
+      cookieStatus.className = "pill bad";
+    } else if (cookie.stored) {
       cookieStatus.textContent = cookie.has_csrf
         ? "已保存（含 CSRF，账号写可用）"
         : "已保存（缺 CSRF，书架写不可用）";
@@ -405,6 +425,14 @@
       $("cookie-input").value = "";
       load();
     }
+  });
+
+  $("cookie-login").addEventListener("click", async () => {
+    if (await postJson("/admin/api/cookie/login", {})) load();
+  });
+
+  $("cookie-renew").addEventListener("click", async () => {
+    if (await postJson("/admin/api/cookie/login", { renew: true })) load();
   });
 
   $("cookie-remove").addEventListener("click", async () => {

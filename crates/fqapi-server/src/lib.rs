@@ -27,6 +27,7 @@
 pub mod admin;
 pub mod auth;
 pub mod capabilities;
+pub mod cdp_login;
 pub mod config;
 pub mod cookie_store;
 pub mod health;

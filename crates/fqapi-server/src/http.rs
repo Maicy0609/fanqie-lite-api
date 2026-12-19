@@ -64,6 +64,10 @@ pub struct AppState {
     /// Operator's locally stored Fanqie cookie (encrypted at rest);
     /// fallback for account routes whose body carries none.
     pub cookie_store: Arc<crate::cookie_store::CookieStore>,
+    /// Data directory, for the HTTP-triggered CDP login capture.
+    pub data_dir: std::path::PathBuf,
+    /// Single-flight progress of that capture, shown in admin state.
+    pub cookie_login: Arc<crate::cdp_login::LoginJob>,
 }
 
 impl AppState {
@@ -86,6 +90,8 @@ impl AppState {
             account_write: cfg.account_write,
             login_guard: Arc::new(crate::admin::LoginGuard::default()),
             cookie_store: Arc::new(crate::cookie_store::CookieStore::load(&cfg.data_dir)),
+            data_dir: cfg.data_dir.clone(),
+            cookie_login: crate::cdp_login::LoginJob::new(),
         }
     }
 }
